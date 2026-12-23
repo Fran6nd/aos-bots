@@ -40,6 +40,9 @@
  *   night_vision=0|1       * the bot sees by night as by day (senses.h)
  *   knows=0|1              * the bot knows where every living enemy is, by
  *                            no eyes of its own (senses.h)
+ *   level=<1-10>           * how good this bot is, changed in its life:
+ *                            it stays who and where it is (a BOT event
+ *                            with another level makes it anew)
  *   name=<text>            * what the server calls this bot: only for a
  *                            person reading a view of it (debug.c)
  *   edit=none|dig|build|all  * what a route may do to the map (none)
@@ -1607,6 +1610,20 @@ static void ev_set(bc_engine *e, int pid, const char *text)
 	}
 	if (!strcmp(key, "name")) {
 		if (b) snprintf(b->name, sizeof b->name, "%s", val);
+		return;
+	}
+	if (!strcmp(key, "level")) {
+		/* only the level's numbers are others: aim.h's table is read
+		 * into the bot's aim when it is made, so it is read again; the
+		 * rest ask b->level as they go */
+		if (b) {
+			int l = atoi(val);
+
+			b->level = (uint8_t)(l < 1 ? 1 : l > 10 ? 10 : l);
+			b->persona.level = b->level;
+			if (b->aim.init)
+				bc_aim_set_level(&b->aim.tune, b->level);
+		}
 		return;
 	}
 	if (!strcmp(key, "night_vision")) {

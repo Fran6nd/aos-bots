@@ -981,6 +981,31 @@ static void test_settings(void)
 		bs_run(s, 0.2);
 		CHECK(bc_engine_bot(s->e, 0) == b && b->alive && b->life == life);
 	}
+	/* a level changed in a life: the same bot, its place and its
+	 * character kept, its aim the new level's; and told again with
+	 * that level (a new map) it is still the same bot */
+	{
+		bl_ev_bot e;
+		bc_aim_tuning five = b->aim.tune, nine;
+		bc_persona who = b->persona;
+		uint32_t life = b->life;
+
+		bc_aim_set_level(&nine, 9);
+		bs_set(s, 0, "level=9");
+		bs_run(s, 0.2);
+		CHECK(bc_engine_bot(s->e, 0) == b && b->alive && b->life == life);
+		CHECK(b->level == 9 && b->persona.level == 9 && b->persona.archetype == who.archetype);
+		CHECK(!memcmp(b->persona.trait, who.trait, sizeof who.trait));
+		CHECK(b->aim.tune.aim_error_deg == nine.aim_error_deg && nine.aim_error_deg < five.aim_error_deg);
+		CHECK(b->aim.tune.reaction_sec == nine.reaction_sec);
+		CHECK(bc_engine_bot(s->e, 1)->level == 5);          /* one bot's, not the others' */
+		memset(&e, 0, sizeof e);
+		e.level = 9; e.gun = 0; e.seed = 300;
+		bs_push(s, BL_EV_BOT, 0, &e, sizeof e);
+		bs_set(s, 0, "level=99");                           /* kept within 1 to 10 */
+		bs_run(s, 0.2);
+		CHECK(b->alive && b->life == life && b->level == 10);
+	}
 	/* a world for another map: the bots stand until theirs comes */
 	s->w.map_seq = 2;
 	bc_engine_think(s->e, &s->w, s->intents, 0.016f, 1000);

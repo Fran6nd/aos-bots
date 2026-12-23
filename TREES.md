@@ -1145,7 +1145,10 @@ jump, health are a player's). Operators choose levels with
 `engine_bots_level` (the centre, 10 by default) and
 `engine_bots_level_spread` (how far each bot may fall from it, either
 way: 0 by default, so every bot is level 10); a script gives one bot its level
-with `botlink_add{level = n}`.
+with `botlink_add{level = n}` and changes it in its life with
+`botlink_level(pid, n)` (the setting `level=<n>` of that bot: it stays
+who and where it is, where the bot sent again with another level is
+made anew).
 
 A tree may gate a branch on the level -- what only the able should try:
 `if level_at_least 8` (a condition), or lean a pick with the score
