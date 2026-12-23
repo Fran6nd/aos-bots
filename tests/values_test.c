@@ -320,11 +320,24 @@ static void test_unknown(void)
 	bs_free(s);
 }
 
+/* an argument as a tree may write it: a number, a place, the first word
+ * of a list (`ours|theirs`), else a word */
+static const char *an_arg(const bt_arg_spec *a, char *buf, size_t n)
+{
+	if (a->type == BT_ARG_NUMBER) return "10";
+	if (a->set) return "self";
+	if (a->values) {
+		snprintf(buf, n, "%.*s", (int)strcspn(a->values, "|"), a->values);
+		return buf;
+	}
+	return "x";
+}
+
 /* every value of the table compiles, in a guard and as a score, with
  * the first number of its range */
 static void test_table(void)
 {
-	char text[400], err[200], usage[64];
+	char text[400], err[200], usage[64], word[32];
 	int i, k;
 
 	printf("the table of values\n");
@@ -338,10 +351,10 @@ static void test_table(void)
 		bc_value_usage(i, usage, sizeof usage);
 		n += (size_t)snprintf(text + n, sizeof text - n, "select\n\tif %s", x.name);
 		for (k = 0; k < x.n_args; k++)
-			n += (size_t)snprintf(text + n, sizeof text - n, " %s", x.args[k].type == BT_ARG_NUMBER ? "10" : x.args[k].set ? "self" : "x");
+			n += (size_t)snprintf(text + n, sizeof text - n, " %s", an_arg(&x.args[k], word, sizeof word));
 		n += (size_t)snprintf(text + n, sizeof text - n, " >= %g\n\t\tdo hold\n\tpick\n\t\toption none %s", (double)x.number->min, x.name);
 		for (k = 0; k < x.n_args; k++)
-			n += (size_t)snprintf(text + n, sizeof text - n, " %s", x.args[k].type == BT_ARG_NUMBER ? "10" : x.args[k].set ? "self" : "x");
+			n += (size_t)snprintf(text + n, sizeof text - n, " %s", an_arg(&x.args[k], word, sizeof word));
 		snprintf(text + n, sizeof text - n, " < %g x2\n\t\t\tdo hold\n", (double)(x.number->has_max ? x.number->max : x.number->min + 1));
 		f = bt_compile(V, text, err, sizeof err);
 		if (!f) printf("  %s (%s): %s\n", x.name, usage, err);

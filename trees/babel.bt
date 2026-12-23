@@ -78,6 +78,8 @@ pick every=1 sticky=0.2 noise=0
 			if is_leader
 			cooldown 120
 				do order_build stairs @platform_edge
+	option none fact breach x3.5              # our stair down, theirs whole and they use it: the most of the team takes theirs down, from the ground (the owner: "a majority of bots tries to destroy the enemy tower from the ground if no tower")
+		tree babel_assault
 	option teamwork ping_called x3            # a team-mate called: there
 		tree babel_answer
 	option none just_spawned 3 x4             # just spawned: up at the platform's edge over its spawn first -- the other side's spawn-killers stand there (and an enemy in sight is shot at first)
@@ -88,6 +90,31 @@ pick every=1 sticky=0.2 noise=0
 		tree babel_role
 	option none always x0.01                  # nothing else can be done: the net, chosen again with the rest at every choice
 		do seek                               # the net: the enemy's base
+
+# OUR STAIR DOWN, THEIRS UP AND IN USE (the owner: "destroy their tower
+# ... a majority of bots tries to destroy the enemy tower from the ground
+# if no tower ... if our tower is destroyed and ennemi keeps capturing /
+# controls the platform for too long"). With no whole climb of our own --
+# nothing to go over --, while theirs is whole (`built ... theirs`: its
+# every step on the map) and they scored in the last 3 minutes or held the
+# intel 40 s of the last 2, three in five of the team -- the same men every
+# time (`share`), so nobody flips in and out -- take it down: `destroy`,
+# the cut that drops the most of it first, with what each has (the gun
+# from where it stands, a grenade, the spade). Asked again every 10 s
+# (`limit`): their climb cut, ours whole again, or nothing it can cut
+# there, and they are back at their roles.
+tree babel_assault:
+seq
+	unless fact stair_done                    # no climb of our own
+	select                                    # theirs whole
+		if built stair theirs >= 1
+		if built stair2 theirs >= 1
+	select                                    # and in use: they score, or hold the intel up there
+		if they_scored 180 >= 1
+		if they_carried 120 >= 40
+	if share assault 0.6                      # the most of the team, the same men
+	limit 10
+		do destroy @breach 2
 
 # Peace (the server's `fact peace`): no bot starts a fight, throws a
 # grenade, breaks the other stair or answers a shot -- everybody builds:

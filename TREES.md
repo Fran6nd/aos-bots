@@ -705,7 +705,12 @@ team, its own number of lives, or a role the script must be able to name
 and change, give those bots their own tree from the gamemode instead:
 `botlink_add{team=, tree=, at=, once=}`
 ([section 12](#one-bot-with-a-role-a-boss-a-villager)). `roll=` is for
-characters within one team that plays one game.
+characters within one team that plays one game. For an exact share of a
+team in one situation -- "three in five of us, whoever they are, the
+same men each time" -- the condition `share <name> <fraction>` is true
+for that fraction of the team's engine bots, rounded up, picked by their
+seeds and never drawn again (`babel.bt`'s assault: `if share assault
+0.6`); `slot <name> <n>` is the first n to come instead.
 
 `ctf.bt` has no such role: what a bot should do there turns on where the
 two intels are, which is a situation and changes; its weighed

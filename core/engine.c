@@ -812,6 +812,7 @@ int bc_engine_map(bc_engine *e, const uint8_t *vxl, size_t bytes, uint32_t map_s
 	bc_tactics_map(e);
 	bc_ambush_map(e);
 	memset(e->obj, 0, sizeof e->obj);
+	memset(e->tally, 0, sizeof e->tally);
 	memset(e->lead, 0, sizeof e->lead);
 	e->lead_at = 0.0;
 	bc_rng_seed(&e->rng, 0x6c656164, map_seq);

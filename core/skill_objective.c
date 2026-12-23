@@ -104,6 +104,76 @@ static int holder_team(const bc_engine *e, int t)
 	return h == BL_NO_PLAYER ? 0 : e->w.players[h].team;
 }
 
+/* WHAT EACH TEAM DID LATELY (bc_tally): a point a moment its score rose
+ * -- not the first score seen, which an engine attaching late finds
+ * standing; a score that falls (a new round) is counted on from where it
+ * is --, and the stretches one of its men held an object */
+static void tally_world(bc_engine *e)
+{
+	int t, k;
+
+	for (t = 0; t < 2; t++) {
+		bc_tally *y = &e->tally[t];
+		int score = e->w.score[t], carrying = 0, n;
+
+		for (k = 0; k < 2; k++)
+			carrying |= obj_here(e, k) && holder_team(e, k) == t + 1;
+		for (n = 0; y->seen && y->score < score && n < BC_TALLY_N; n++, y->score++)
+			y->scored_at[y->n_scored++ % BC_TALLY_N] = e->now;
+		y->score = (uint16_t)score;
+		y->seen = 1;
+		if (carrying && !y->carrying) {
+			k = y->n_carry++ % BC_TALLY_N;
+			y->carry_from[k] = e->now;
+			y->carry_to[k] = -1.0;
+		} else if (!carrying && y->carrying) {
+			y->carry_to[(y->n_carry - 1) % BC_TALLY_N] = e->now;
+		}
+		y->carrying = (uint8_t)carrying;
+	}
+}
+
+/* the other team's tally, for a bot of team 1 or 2; NULL else */
+static const bc_tally *their_tally(const bc_bot *b)
+{
+	int team = bc_me(b)->team;
+
+	return team == 1 || team == 2 ? &b->e->tally[2 - team] : NULL;
+}
+
+int bc_they_scored(const bc_bot *b, double secs, double *out)
+{
+	const bc_tally *y = their_tally(b);
+	double from = b->e->now - secs;
+	int i, n = 0;
+
+	if (!y)
+		return 0;
+	for (i = 0; i < BC_TALLY_N && i < y->n_scored; i++)
+		n += y->scored_at[i] > from;
+	*out = n;
+	return 1;
+}
+
+int bc_they_carried(const bc_bot *b, double secs, double *out)
+{
+	const bc_tally *y = their_tally(b);
+	double from = b->e->now - secs, sum = 0.0;
+	int i;
+
+	if (!y)
+		return 0;
+	for (i = 0; i < BC_TALLY_N && i < y->n_carry; i++) {
+		double a = y->carry_from[i] > from ? y->carry_from[i] : from;
+		double z = y->carry_to[i] < 0.0 ? b->e->now : y->carry_to[i];
+
+		if (z > a)
+			sum += z - a;
+	}
+	*out = sum;
+	return 1;
+}
+
 void bc_objective_world(bc_engine *e)
 {
 	int t, i, news = 0;
@@ -151,6 +221,7 @@ void bc_objective_world(bc_engine *e)
 		st->state = (uint8_t)state;
 		st->pos = o->pos;
 	}
+	tally_world(e);
 	if (news)
 		for (i = 0; i < e->max_bots; i++)
 			if (e->bots[i].used)

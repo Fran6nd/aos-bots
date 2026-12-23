@@ -746,6 +746,43 @@ static int c_slot(void *bot, const bt_args *a)
 }
 static float s_slot(void *bot, const bt_args *a) { return (float)c_slot(bot, a); }
 
+/* A SHARE OF THE TEAM, THE SAME MEN EVERY TIME: `share <name> <fraction>`
+ * holds for that share of the team's engine bots (rounded up), alive or
+ * dead -- a man killed is still one of them when he is back. Each bot is
+ * given a number for the name, from its seed (no fresh draw: the same bots
+ * at every think, so a man does not flip in and out), and the share is the
+ * lowest numbers; another name is another share, drawn apart. */
+static uint32_t share_key(uint32_t seed, const char *name)
+{
+	uint32_t h = 2166136261u ^ seed;
+
+	for (; name && *name; name++)
+		h = (h ^ (uint8_t)*name) * 16777619u;
+	h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+	return h;
+}
+
+static int c_share(void *bot, const bt_args *a)
+{
+	bc_bot *b = bot;
+	const bc_engine *e = b->e;
+	const char *name = a->count > 0 ? a->text[0] : "";
+	int team = bc_me(b)->team, i, n = 0, before = 0;
+	uint32_t mine = share_key(b->seed, name);
+
+	for (i = 0; i < e->max_bots; i++) {
+		const bc_bot *o = &e->bots[i];
+		uint32_t k;
+
+		if (!o->used || e->w.players[o->pid].team != team)
+			continue;
+		n++;
+		k = share_key(o->seed, name);
+		before += k < mine || (k == mine && o->pid < b->pid);
+	}
+	return before < (int)ceilf(arg(a, 1, 0.5f) * (float)n - 1e-4f);
+}
+
 static int c_escort_open(void *bot, const bt_args *a) { (void)a; return bc_escort_open(bot); }
 static float s_escort_open(void *bot, const bt_args *a) { return (float)c_escort_open(bot, a); }
 static float s_our_intel_home(void *bot, const bt_args *a) { return (float)c_our_intel_home(bot, a); }
@@ -957,6 +994,47 @@ static int v_since_enemy_seen(void *bot, const bt_args *a, double *out)
 	return 1;
 }
 
+static int v_they_scored(void *bot, const bt_args *a, double *out) { return bc_they_scored(bot, arg(a, 0, 180.0f), out); }
+static int v_they_carried(void *bot, const bt_args *a, double *out) { return bc_they_carried(bot, arg(a, 0, 120.0f), out); }
+
+/* HOW MUCH OF A BLUEPRINT STANDS (the value built): of its floors -- of
+ * all its voxels, if it says none --, the share solid on the bot's map;
+ * `theirs`: the other team's blueprint of that name (<name>@<their team>,
+ * as shoot_out reads it). Unknown with no such blueprint, or an empty one */
+static int v_built(void *bot, const bt_args *a, double *out)
+{
+	bc_bot *b = bot;
+	bc_engine *e = b->e;
+	const char *name = a->count > 0 ? a->text[0] : "";
+	int team = bc_me(b)->team, i, n = 0, solid = 0;
+	const bc_blueprint *bp;
+
+	if (a->count > 1 && a->text[1] && !strcmp(a->text[1], "theirs")) {
+		char full[BC_BLUEPRINT_NAME + 4];
+
+		if (!e->blueprints || (team != 1 && team != 2))
+			return 0;
+		snprintf(full, sizeof full, "%.*s@%d", BC_BLUEPRINT_NAME - 1, name, 3 - team);
+		bp = bc_blueprint_get(e->blueprints, full);
+	} else {
+		bp = bc_blueprint_for(b, name);
+	}
+	if (!bp || !e->have_map)
+		return 0;
+	for (i = 0; i < bp->n; i++) {
+		const bc_bp_cell *c = &bp->cells[i];
+
+		if (bp->floors && !c->floor)
+			continue;
+		n++;
+		solid += bc_map_solid(e->map, c->x, c->y, c->z);
+	}
+	if (n == 0)
+		return 0;
+	*out = (double)solid / n;
+	return 1;
+}
+
 enum { VK_C, VK_S, VK_A };         /* the same numbers as bt.h's BT_WORD_* */
 
 typedef struct word {
@@ -1104,6 +1182,7 @@ static const word WORDS[] = {
 	{ VK_C, "their_intel_dropped", NOARGS, "the other team's intel lies where a carrier of this team fell", c_their_intel_dropped, NULL, NULL, NULL, NULL },
 	{ VK_C, "their_intel_carried", NOARGS, "a team-mate carries the other team's intel", c_their_intel_carried, NULL, NULL, NULL, NULL },
 	{ VK_C, "slot", 2, { TEXT("name"), NRANGE("n", 1.0f, 32.0f) }, "a duty for a few of the team: true while this bot holds it, or while fewer than n team-mates do -- and then it holds it (for 2 s, so a branch that keeps asking keeps it; the first to come keep it)", c_slot, NULL, NULL, NULL, NULL },
+	{ VK_C, "share", 2, { TEXT("name"), NRANGE("fraction", 0.0f, 1.0f) }, "a duty for that share of the team: true for that fraction of its team's engine bots (rounded up; alive or not), the same bots every time -- each is given a number for the name from its own seed, and the share is the lowest (`slot` is the first to come instead; another name, another share)", c_share, NULL, NULL, NULL, NULL },
 	{ VK_C, "escort_open", NOARGS, "a team-mate carries their intel, is going somewhere (not still for 4 s), and fewer than two escort him -- or this bot is one of them", c_escort_open, NULL, NULL, NULL, NULL },
 	{ VK_C, "our_intel_home", NOARGS, "this team's intel lies where the server put it", c_our_intel_home, NULL, NULL, NULL, NULL },
 	{ VK_C, "our_intel_dropped", NOARGS, "this team's intel lies where its thief fell (it cannot be picked up by its own team: it is guarded there)", c_our_intel_dropped, NULL, NULL, NULL, NULL },
@@ -1211,6 +1290,9 @@ static const value VALUES[] = {
 	{ "since_spotted_new", NOARGS, NREQ("secs"), "seconds since it saw an enemy its team did not know of (a very large number if never)", v_since_spotted_new },
 	{ "since_spawn", NOARGS, NREQ("secs"), "seconds since its life began", v_since_spawn },
 	{ "since_enemy_seen", NOARGS, NREQ("secs"), "seconds since it last had an enemy in sight in this life (since it spawned, if none yet)", v_since_enemy_seen },
+	{ "they_scored", 1, { NOPT("secs", 180.0f) }, NREQ("points"), "points the other team scored in the last secs (default 180): each rise of its score the world shows, after the first score seen (an engine attaching late counts from there); the last 32 at most. Unknown for a bot of no team of two", v_they_scored },
+	{ "they_carried", 1, { NOPT("secs", 120.0f) }, NREQ("secs"), "seconds, of the last secs (default 120), during which one of the other team's men held an object (an intel: a game's one, or a team's of two), whether he got it home or not; the last 32 carries at most. Unknown for a bot of no team of two", v_they_carried },
+	{ "built", 2, { TEXT("blueprint"), ONE_OPT("whose", "ours|theirs", "ours") }, NRANGE("share", 0.0f, 1.0f), "how much of a blueprint stands on its map, 0 to 1: of its floors (all its voxels, if it says none), the share solid -- 1 a climb whole by its steps. `theirs`: the other team's of that name (<name>@<their team>, as shoot_out reads it). Unknown with no such blueprint", v_built },
 };
 
 enum { NVALUES = (int)(sizeof VALUES / sizeof VALUES[0]) };

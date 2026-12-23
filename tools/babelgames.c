@@ -37,8 +37,8 @@
  *             end (a share of it); and how many had one whole to its every
  *             voxel (a corridor's walls too: steps up to the platform with
  *             walls unfinished behind them count in the first, not here);
- *   play      captures, kills, the intel picked up, a team's first man on
- *             the platform;
+ *   play      captures (and by team), kills, the intel picked up, a team's
+ *             first man on the platform;
  *   cuts      stairs cut -- 5 steps or more of a team's gone at once --, by
  *             whom and by what: the other team's raiders (who run
  *             dig_weakest) with the spade or a grenade, anybody else's
@@ -48,6 +48,16 @@
  *             blocks its rounds broke and the voxels that fell with them
  *             (the collapse each answered), how many of those were stair
  *             cuts, the men who died running it;
+ *   assault   babel.bt's babel_assault (a team's stair down, theirs whole
+ *             and in use: the most of the team takes it down): the team-
+ *             games and team-seconds of its situation as this tool reads it
+ *             (the tree's trigger, its share aside), the men running it --
+ *             man-seconds, spells begun, distinct men a team-game, blocks of
+ *             theirs taken, their stairs cut, their climb down while one was
+ *             on it, deaths on it --, both teams' captures and kills from
+ *             the situation's first moment to the game's end, and what its
+ *             men (those on it once in the game) ran in the situation when
+ *             alive and not on it;
  *   camp      by gun, man-seconds in `camp` and the kills and deaths of
  *             men camping and not (campgun.h);
  *   stranded  man-seconds stranded (`stranded`, or on its way out: get_out)
@@ -129,7 +139,7 @@ enum { MEN = 2 * 32, WHAT = 400, GAMES = 256 };
 typedef struct { char name[96]; int n; } tally;
 static tally what[WHAT];
 static int whats, what_all;
-static int team_n, all_n, whole_n, up_n, pick_n, caps, kills, kills_by[2], falls, lives, life_near[3], life_shot, life_fell, part_still;
+static int team_n, all_n, whole_n, up_n, pick_n, caps, caps_by[2], kills, kills_by[2], falls, lives, life_near[3], life_shot, life_fell, part_still;
 static double whole_s[GAMES * 2], all_s[GAMES * 2], share, up_s, stale_s[GAMES], longest, life_s, cap_g[GAMES], alive_s, unfinished_s;
 static char longest_why[160];
 static int corridor;                        /* -k corridor */
@@ -310,6 +320,31 @@ static int shooting_out(const bc_bot *b)
 	return strstr(r, "do shoot_out") != NULL;
 }
 
+/* THE ASSAULT (babel.bt's babel_assault: a team's stair down, theirs
+ * whole and in use, the most of the team at it). The situation, as this
+ * tool sees it a second: the team's stair not whole and theirs whole (the
+ * truth's), and the other team, as the engine counts it (bc_tally), scored
+ * in the last 180 s or held the intel 40 s of the last 120 -- the tree's
+ * trigger, its share aside. Team-games it arose in and its team-seconds;
+ * the men running the tree babel_assault: man-seconds, spells begun, the
+ * distinct men a team-game, the blocks they took, their stairs they cut
+ * (5 steps or more at once), the times the other's climb came down while
+ * one of them was on it, and their deaths on it; and from the situation's
+ * first moment to the game's end, both teams' captures and kills. */
+static int as_games, as_cuts, as_blocks, as_died, as_spells, as_downs, as_men_most, as_team_games;
+static double as_sit_s, as_man_s, as_men_sum;
+static int as_caps[2], as_kills[2];         /* [0: the team in it, 1: the other] */
+static tallies as_else;                     /* in the situation, its men (on it once this game) alive and not on it: what they ran, a second */
+
+static int assaulting(const bc_bot *b)
+{
+	char r[96];
+
+	if (!b) return 0;
+	runs(b, r, sizeof r);
+	return !strncmp(r, "babel_assault ", 14);
+}
+
 static void on_take(bs_sim *s, int by, int x, int y, int z, int action)
 {
 	const bc_bot *b = by >= 0 && by < MEN ? bc_engine_bot(s->e, by) : NULL;
@@ -327,6 +362,7 @@ static void on_take(bs_sim *s, int by, int x, int y, int z, int action)
 		while (zz < BW_G && bw_solid(s, x, y, zz)) zz++;
 		round_where[z == 1 && x >= 206 && x <= 305 && y >= 240 && y <= 271 ? 0 : zz >= BW_G ? 1 : 2]++;
 	}
+	as_blocks += assaulting(b);
 	t->at = s->time; t->by = by; t->x = x; t->y = y;
 	if (b) runs(b, t->ran, sizeof t->ran);
 	else snprintf(t->ran, sizeof t->ran, "(not a bot)");
@@ -598,8 +634,10 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 	double cut_t[2] = { -1e9, -1e9 };
 	int i, k, t, had[2][2] = { { 0, 0 }, { 0, 0 } }, cut = 0, fell = 0, stale = 0, alive = 0, cells[2] = { -1, -1 };
 	team_game tg[2];
+	int as_in[2] = { 0, 0 }, as_caps0[2][2], as_kills0[2][2], as_theirs[2] = { 0, 0 };
+	uint64_t as_mask[2] = { 0, 0 };
 	double whole[2] = { -1, -1 }, all[2] = { -1, -1 }, first_up[2] = { -1, -1 }, pick = -1, end[2], lng = 0;
-	static struct { char left[100], where[100]; int alive, raider, nades, floor[4][3], floors, high; double from, air, shot_at; int hp0, routed, dropped, so; float near, lx, ly, lz; int to[3], tok, tofloor; bc_v3 at; const taken *lost; int kept; taken lost_to; } m[MEN];
+	static struct { char left[100], where[100]; int alive, raider, nades, floor[4][3], floors, high; double from, air, shot_at; int hp0, routed, dropped, so, as; float near, lx, ly, lz; int to[3], tok, tofloor; bc_v3 at; const taken *lost; int kept; taken lost_to; } m[MEN];
 
 	memset(m, 0, sizeof m);
 	memset(tg, 0, sizeof tg);
@@ -746,11 +784,18 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 				       feet < 1.5f ? 1 : (float)bw_ground(s, (int)p->body.pos.x, (int)p->body.pos.y) - feet >= 3.0f ? 0 : 2, r);
 			}
 			if (p->alive && b) {
+				int was = m[i].as;
+
 				m[i].so = shooting_out(b);
 				so_secs += m[i].so / 60.0;
+				m[i].as = assaulting(b);
+				as_man_s += m[i].as / 60.0;
+				if (m[i].as && !was) { as_spells++; as_mask[p->team - 1] |= (uint64_t)1 << i; }
 			}
 			if (m[i].alive && !p->alive) {
 				so_died += m[i].so;
+				as_died += m[i].as;
+				m[i].as = 0;
 				if (p->hit_by == BL_NO_PLAYER) {
 					const taken *l = m[i].lost;
 
@@ -831,6 +876,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 					if (by) {
 						cut_by[by->by >= 0 && by->by < MEN && s->p[by->by].team == t + 1][by->how]++;
 						so_cuts += by->how == H_ROUND && strstr(by->ran, "do shoot_out") != NULL;
+						as_cuts += !strncmp(by->ran, "babel_assault ", 14);
 					} else
 						cut_unknown++;
 				}
@@ -882,6 +928,37 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 				if (dn) { rp_dist += dsum / dn; rp_dist_n += 1.0; }
 				if (now - cut_t[t] > 29.0) rp_back += bw_built(s, t + 1, cut_w[t], &st) - cut_n[t];
 			}
+		}
+		/* the assault's situation, a second */
+		for (t = 0; t < 2; t++) {
+			int ours = bw_whole(s, t + 1, 0, &st) || bw_whole(s, t + 1, 1, &st), theirs = bw_whole(s, 2 - t, 0, &st) || bw_whole(s, 2 - t, 1, &st);
+			int on = 0, in;
+			const bc_bot *tb = NULL;
+			double sc = 0.0, ca = 0.0;
+
+			for (i = 0; i < 2 * team_size; i++) {
+				if (s->p[i].team != t + 1) continue;
+				if (!tb) tb = bc_engine_bot(s->e, i);
+				on += s->p[i].alive && m[i].as;
+			}
+			in = !ours && theirs && tb && ((bc_they_scored(tb, 180.0, &sc) && sc >= 1.0) || (bc_they_carried(tb, 120.0, &ca) && ca >= 40.0));
+			for (i = 0; in && i < 2 * team_size; i++) {
+				char r[96];
+
+				if (s->p[i].team != t + 1 || !s->p[i].alive || m[i].as || !(as_mask[t] >> i & 1) || !bc_engine_bot(s->e, i)) continue;
+				runs(bc_engine_bot(s->e, i), r, sizeof r);
+				tally_add(&as_else, r);
+			}
+			if (in) {
+				as_sit_s += 1.0;
+				if (!as_in[t]) {
+					as_in[t] = 1; as_games++;
+					as_caps0[t][0] = s->caps[t + 1]; as_caps0[t][1] = s->caps[2 - t];
+					as_kills0[t][0] = s->kills[t + 1]; as_kills0[t][1] = s->kills[2 - t];
+				}
+			}
+			as_downs += on && as_theirs[t] && !theirs;
+			as_theirs[t] = theirs;
 		}
 		/* by team, each second: the blocks of its stairs (both, the
 		 * widening row too), its builders, its dead */
@@ -958,6 +1035,16 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 			printf("seed %u team %d%s:", seed, t + 1, whole[t] >= 0 ? " (whole)" : "");
 			tg_print("", &tg[t], 1.0, secs);
 		}
+	for (t = 0; t < 2; t++) {
+		int men = 0;
+
+		for (i = 0; i < MEN; i++) men += (int)(as_mask[t] >> i & 1);
+		if (men) { as_team_games++; as_men_sum += men; if (men > as_men_most) as_men_most = men; }
+		if (!as_in[t]) continue;
+		as_caps[0] += s->caps[t + 1] - as_caps0[t][0]; as_caps[1] += s->caps[2 - t] - as_caps0[t][1];
+		as_kills[0] += s->kills[t + 1] - as_kills0[t][0]; as_kills[1] += s->kills[2 - t] - as_kills0[t][1];
+	}
+	caps_by[0] += s->caps[1]; caps_by[1] += s->caps[2];
 	caps += s->caps[1] + s->caps[2]; cap_g[game] = s->caps[1] + s->caps[2];
 	kills += s->kills[1] + s->kills[2];
 	round_breaks[0] += s->round_breaks[0]; round_breaks[1] += s->round_breaks[1];
@@ -1047,8 +1134,8 @@ int main(int argc, char **argv)
 	       whole_n, team_n, whole_n ? whole_s[whole_n / 2] : -1.0, 100 * share / team_n);
 	printf("  whole, every voxel of it (a corridor's walls too): %d of %d teams, the median of those at %.0f s\n", all_n, team_n,
 	       all_n ? all_s[all_n / 2] : -1.0);
-	printf("play: captures %d (%.1f a game, sd %.1f), intel picked up in %d games, kills %d (%d and %d by team); on the platform %d of %d teams, the mean of those at %.0f s\n",
-	       caps, cs / n, sqrt(cs2 / n - cs / n * cs / n), pick_n, kills, kills_by[0], kills_by[1], up_n, team_n, up_n ? up_s / up_n : -1.0);
+	printf("play: captures %d (%d and %d by team; %.1f a game, sd %.1f), intel picked up in %d games, kills %d (%d and %d by team); on the platform %d of %d teams, the mean of those at %.0f s\n",
+	       caps, caps_by[0], caps_by[1], cs / n, sqrt(cs2 / n - cs / n * cs / n), pick_n, kills, kills_by[0], kills_by[1], up_n, team_n, up_n ? up_s / up_n : -1.0);
 	for (c = cut_unknown, i = 0; i < HOWS; i++) c += cut_by[0][i] + cut_by[1][i];
 	printf("cuts: %d stairs;", c);
 	for (i = 0; i < HOWS; i++) printf(" %s %d%s", HOW[i], cut_by[0][i], i + 1 < HOWS ? "," : "");
@@ -1057,6 +1144,15 @@ int main(int argc, char **argv)
 	if (cut_unknown) printf("      (%d of them by nobody seen)\n", cut_unknown);
 	printf("shoot_out: %.0f man-seconds running it; its rounds broke %d blocks and %d voxels fell with them, %d of them stair cuts; %d died running it\n",
 	       so_secs, so_blocks, so_fell, so_cuts, so_died);
+	printf("assault: its situation (a team's stair not whole, theirs whole, they scored in the last 180 s or held the intel 40 s of the last 120) in %d team-games of %d, %.0f team-seconds\n",
+	       as_games, 2 * n, as_sit_s);
+	printf("  men on babel_assault: %.0f man-seconds (%.1f at once in the situation), %d spells begun, in %d team-games, %.1f distinct men in each (the most %d); blocks of theirs taken %d, their stairs cut %d, their climb down while on it %d times; %d died on it\n",
+	       as_man_s, as_sit_s > 0 ? as_man_s / as_sit_s : 0.0, as_spells, as_team_games, as_team_games ? as_men_sum / as_team_games : 0.0, as_men_most,
+	       as_blocks, as_cuts, as_downs, as_died);
+	printf("  from the situation's first moment to the game's end: the team in it captures %d, kills %d; the other captures %d, kills %d\n",
+	       as_caps[0], as_kills[0], as_caps[1], as_kills[1]);
+	if (as_else.count)
+		tally_print(&as_else, "  in the situation, its men (on it once in the game) alive and not on it, what they ran (man-seconds):", 10);
 	cg_print();
 	cl_print();
 	printf("stranded: man-seconds by gun, rifle %.0f, smg %.0f, shotgun %.0f; blocks put off every blueprint, rifle %d, smg %d, shotgun %d (on a way out %d %d %d)\n",

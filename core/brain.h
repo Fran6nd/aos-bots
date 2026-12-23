@@ -410,6 +410,22 @@ typedef struct bc_objstate {
 	uint16_t score;         /* the carrier's team's, when he took it */
 } bc_objstate;
 
+/* WHAT A TEAM HAS DONE LATELY, as the world shows it (bc_objective_world):
+ * each moment its score went up, a point each, and each stretch one of
+ * its men carried an object -- the last BC_TALLY_N of each, a ring (an
+ * older one is forgotten: a value over a long while counts no more than
+ * these). For the values they_scored and they_carried. */
+enum { BC_TALLY_N = 32 };
+typedef struct bc_tally {
+	double scored_at[BC_TALLY_N];
+	double carry_from[BC_TALLY_N], carry_to[BC_TALLY_N];    /* carry_to < 0: under way */
+	int32_t n_scored, n_carry;      /* since the map: the ring's next is n % BC_TALLY_N */
+	uint16_t score;                 /* its score as last seen */
+	uint8_t seen;                   /* a score was seen: one that rises after it is counted */
+	uint8_t carrying;
+	uint8_t pad_[4];
+} bc_tally;
+
 /* A team's leaders (skill_squad.c). */
 typedef struct bc_leaders {
 	uint8_t pid[BC_LEADERS_MAX], deaths[BC_LEADERS_MAX];
@@ -553,6 +569,7 @@ struct bc_engine {
 	bc_nade nades[BC_GRENADES_MAX];
 	int32_t nnades;             /* nades[0 .. nnades): the slots ever filled since the map */
 	bc_objstate obj[2];         /* [team - 1]: that team's own */
+	bc_tally tally[2];          /* [team - 1]: what that team did lately */
 	bc_leaders lead[2];
 	bc_rng rng;                 /* the engine's own dice: who leads */
 	double lead_at;
@@ -832,6 +849,11 @@ int bc_flank_open(bc_bot *b);
 /* A new world: what became of the two objects. A change is news to
  * everybody: every bot's tree is entered afresh. */
 void bc_objective_world(bc_engine *e);
+/* WHAT THE OTHER TEAM DID in the last `secs` (bc_tally): the points it
+ * scored; the seconds one of its men held an object. 0 for a bot of no
+ * team of two (nothing in *out) */
+int bc_they_scored(const bc_bot *b, double secs, double *out);
+int bc_they_carried(const bc_bot *b, double secs, double *out);
 /* 0 home, 1 carried, 2 dropped, -1 none: `own` this bot's team's or the other's */
 int bc_obj_state(const bc_bot *b, int own);
 /* the object (bl_world.intel index) a team goes for, and the one it keeps

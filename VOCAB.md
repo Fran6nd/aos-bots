@@ -99,6 +99,9 @@ For `if` and `unless`: true or false. One marked *short for* a comparison of a [
 - **`slot <name> <n>`** -- a duty for a few of the team: true while this bot holds it, or while fewer than n team-mates do -- and then it holds it (for 2 s, so a branch that keeps asking keeps it; the first to come keep it)
   - `name`: a word; must be given
   - `n`: a number, 1 to 32; must be given
+- **`share <name> <fraction>`** -- a duty for that share of the team: true for that fraction of its team's engine bots (rounded up; alive or not), the same bots every time -- each is given a number for the name from its own seed, and the share is the lowest (`slot` is the first to come instead; another name, another share)
+  - `name`: a word; must be given
+  - `fraction`: a number, 0 to 1; must be given
 - **`escort_open`** -- a team-mate carries their intel, is going somewhere (not still for 4 s), and fewer than two escort him -- or this bot is one of them
 - **`our_intel_home`** -- this team's intel lies where the server put it
 - **`our_intel_dropped`** -- this team's intel lies where its thief fell (it cannot be picked up by its own team: it is guarded there)
@@ -350,6 +353,13 @@ For a comparison, wherever a condition goes (`if <value> [arguments] <op> <numbe
 - **`since_spotted_new`** -- seconds since it saw an enemy its team did not know of (a very large number if never). In secs, 0 or more
 - **`since_spawn`** -- seconds since its life began. In secs, 0 or more
 - **`since_enemy_seen`** -- seconds since it last had an enemy in sight in this life (since it spawned, if none yet). In secs, 0 or more
+- **`they_scored [secs]`** -- points the other team scored in the last secs (default 180): each rise of its score the world shows, after the first score seen (an engine attaching late counts from there); the last 32 at most. Unknown for a bot of no team of two. In points, 0 or more
+  - `secs`: a number; left out: 180
+- **`they_carried [secs]`** -- seconds, of the last secs (default 120), during which one of the other team's men held an object (an intel: a game's one, or a team's of two), whether he got it home or not; the last 32 carries at most. Unknown for a bot of no team of two. In secs, 0 or more
+  - `secs`: a number; left out: 120
+- **`built <blueprint> [ours|theirs]`** -- how much of a blueprint stands on its map, 0 to 1: of its floors (all its voxels, if it says none), the share solid -- 1 a climb whole by its steps. `theirs`: the other team's of that name (<name>@<their team>, as shoot_out reads it). Unknown with no such blueprint. In share, 0 to 1
+  - `blueprint`: a word; must be given
+  - `whose`: one of `ours|theirs`; left out: `ours`
 
 ## Traits
 

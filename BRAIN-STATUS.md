@@ -707,6 +707,29 @@ kept: test_night_lamp_kept).
 
 ## (e) The vocabulary added (all neutral; vocab.h has every word)
 
+- 2026-12-23 (babel's assault, the owner: "a majority of bots tries to
+  destroy the enemy tower from the ground if no tower ... if our tower is
+  destroyed and ennemi keeps capturing / controls the platform for too
+  long"): the values `they_scored [secs=180]` (points the other team
+  scored in the last secs) and `they_carried [secs=120]` (seconds of the
+  last secs one of its men held an object), both from the engine's
+  `bc_tally` (bc_objective_world: a ring of the last 32 score rises and
+  carries a team, forgotten at a map); `built <blueprint> [ours|theirs]`
+  (the share of a blueprint's floors solid on the map, 1 a climb whole by
+  its steps; `theirs` the other team's of that name); the condition
+  `share <name> <fraction>` (that fraction of the team's engine bots,
+  rounded up, by a number drawn from each one's seed: the same men every
+  time). In babel.bt: `option none fact breach x3.5` -> `babel_assault`
+  (our stair not whole, theirs whole, `they_scored 180 >= 1` or
+  `they_carried 120 >= 40`, `share assault 0.6`, then `limit 10` / `do
+  destroy @breach 2`). Scenes in babel_assault_test. 32 mixed games
+  each, before -> after: straight, the team in the situation captures 9
+  -> 15 after it began, the other 197 -> 173, all captures 251 -> 242;
+  corridor 0 -> 4, 69 -> 53, all 102 -> 93; 28 and 14 died on it. The
+  share's men are on it 3.2 (straight) and 5.2 (corridor) of 12 at once:
+  the rest of the time a leader's stair order (`leader_ordered`, above
+  it), fights and cover.
+
 - 2026-11-25 (step C, off the roof): `stranded` (condition, score). In
   the trees: `option none stranded x20` -> `<mode>_stranded` (fight what it
   sees, crouch facing a shot, else hold and watch). Scenario in
