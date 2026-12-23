@@ -1854,7 +1854,7 @@ static bt_status build_part_tick(bc_bot *b, const bt_args *a, float dt)
 	bc_engine *e = b->e;
 	bc_blueprint *bp;
 	char name[BC_CLAIM_NAME];
-	int i, cur, first = -1, left = 0, can = 0;
+	int i, k, cur, first = -1, from, edge, climb, pre, left = 0, can = 0;
 
 	(void)dt;
 	if (a->count < 1 || !(bp = bc_blueprint_for(b, a->text[0])) || !e->have_map ||
@@ -1868,17 +1868,52 @@ static bt_status build_part_tick(bc_bot *b, const bt_args *a, float dt)
 	}
 	if (cur < 0) {
 		b->bld.started = 0;
-		for (i = 0; i < bp->n; i++) {
+		/* THE CLIMB'S EDGE FIRST: the parts left, in the list's order, from
+		 * just after the floor the climb stands on to the first part left
+		 * that a body stands on (the next step) are tried before the rest,
+		 * then the rest in order. A corridor's list puts each step's walls
+		 * before the next step: taken in order, the walls of the steps
+		 * below were named by men far below while the climb's next step
+		 * stood free (babel, corridor, 32 rifle games: its edge free 27% of
+		 * the time, and the stair's builders meanwhile 5456 man-seconds on
+		 * their way to a wall below it, named from farther than 10). The
+		 * next step alone first left the walls behind: the corridor a comb
+		 * of 1-wide ridges, walked on their tops and jumped across (falls
+		 * 39 -> 130, 38 of them off a wall's top, 17 off a step with no
+		 * wall); the walls of the step stood on come with it.
+		 * The climb is the list from its first floor on: what the list puts
+		 * before that floor is no part of a climb, and goes before it, in
+		 * its order (babel's widen list: the widening cells, then the band
+		 * between the two stairs, its steps floors -- the band's steps
+		 * pulled ahead of the widening, falls 85 -> 108 on the straight
+		 * stair). A list with nothing between its floors (a straight
+		 * stair's) is taken in its order as before. */
+		for (i = 0; i < bp->n && first < 0; i++) {
 			const bc_bp_cell *c = &bp->cells[i];
 
+			if (!bc_map_solid(e->map, c->x, c->y, c->z) && e->now >= c->bad_until && stood_on(bp, c->x, c->y, c->z))
+				first = i;
+		}
+		for (climb = 0; climb < bp->n && !bp->cells[climb].floor; climb++) { }
+		for (from = first < 0 ? 0 : first; from > 0 && !bp->cells[from - 1].floor; from--) { }
+		edge = first < 0 ? 0 : first - from + 1;
+		pre = from < climb ? from : climb;
+		/* the parts before the climb, the climb's edge, then the rest */
+		for (k = 0; k < pre + edge + bp->n; k++) {
+			const bc_bp_cell *c;
+
+			i = k < pre ? k : k < pre + edge ? from + k - pre : k - pre - edge;
+			c = &bp->cells[i];
 			if (bc_map_solid(e->map, c->x, c->y, c->z))
 				continue;
-			left++;
-			can += face_neighbour(e->map, c->x, c->y, c->z);
+			if (k >= pre + edge) {
+				left++;
+				can += face_neighbour(e->map, c->x, c->y, c->z);
+				if (i < pre || (i >= from && i < from + edge))
+					continue;               /* tried first */
+			}
 			if (cur >= 0 || e->now < c->bad_until)
 				continue;
-			if (first < 0 && stood_on(bp, c->x, c->y, c->z))
-				first = i;
 			if (e->now < c->noway_until && (c->noway[b->pid >> 6] >> (b->pid & 63) & 1u))
 				continue;
 			if (!face_neighbour(e->map, c->x, c->y, c->z) || zoned(b, c->x, c->y, c->z, 0) ||

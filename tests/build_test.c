@@ -1399,6 +1399,169 @@ static void test_corridor_edge_far(void)
 	bs_free(s);
 }
 
+/* THE CLIMB'S EDGE FIRST: the corridor laid to its middle, its top step
+ * without its walls and the walls of its lowest steps (20 and more under
+ * the top) missing; one builder on its top step. Its list puts each step's
+ * walls before the next step: taken in order, his next part was a wall of
+ * a step far below him, and he went down for it while the climb's next
+ * step stood free over him (babel, corridor, 32 rifle games: the edge
+ * free 27% of the time, the stair's builders 5456 man-seconds on their
+ * way to a wall below it). The climb's edge is tried first: he climbs.
+ * And with it the walls of the step he stands on: the next step alone
+ * first left them behind, the corridor a comb of 1-wide ridges walked on
+ * their tops and jumped across (falls 39 -> 130, 38 off a wall's top, 17
+ * off a step with no wall) -- each step laid with the walls of the one
+ * under it whole. */
+static void test_corridor_edge_first(void)
+{
+	bs_sim *s = tower_field();
+	int i, x, y, z, fl, n, k, h, side, len = 0, top0 = -1, top = -1, was = -1, down = 0, looks = 0, laid = 0, walled = 0;
+	char *text = calloc(1, 1 << 16), *msg;
+
+	printf("the corridor to its middle, its top step's walls and its lowest walls missing, a builder on its top step: the climb's edge first\n");
+	for (n = 0; corridor_cell(n, &x, &y, &z, &fl); n++) {
+		len += snprintf(text + len, (1 << 16) - (size_t)len, "%s%d %d %d%s", n ? "; " : "", x, y, z, fl ? " floor" : "");
+		if (x <= SX0 - 10 && (y == SY || (x <= SX0 - 11 && x > SX0 - 30)))
+			bs_box(s, x, y, z, x, y, z, 1);
+	}
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "edit=all");
+	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
+	msg = malloc((size_t)len + 32);
+	sprintf(msg, "blueprint.stair@1=%s", text);
+	bs_set(s, BL_NO_PLAYER, msg);
+	free(msg); free(text);
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo build_part stair\n\twait 1\n");
+	bs_add(s, 0, 1, 1, 6, BL_GUN_RIFLE, 300u, (float)(SX0 - 10) + 0.5f, (float)SY + 0.5f, 1, 0);
+	for (i = 0; i < 60 * 30; i++) {
+		s->p[0].blocks = 50;
+		bs_step(s);
+		for (top = k = base_k(); k >= 0 && bc_map_solid(s->truth, SX0 - k, SY, step_z(k)); k--) top = k;
+		/* each step newly laid: the walls of the step under it, from its
+		 * level to three over it, all there */
+		for (k = top; was >= 0 && k < was; k++) {
+			int whole = 1;
+
+			for (side = -1; side <= 1; side += 2)
+				for (h = 0; h <= 3; h++)
+					whole &= step_z(k + 1) - h < 0 || bc_map_solid(s->truth, SX0 - k - 1, SY + side, step_z(k + 1) - h);
+			laid++;
+			walled += whole;
+		}
+		was = top;
+		if (i % 30 != 0) continue;
+		if (top0 < 0) top0 = top;
+		if (top == 0) continue;                 /* the steps all there: the walls next */
+		looks++;
+		down += s->p[0].body.pos.x < (float)(SX0 - top) - 2.0f;     /* back down the stair, off its top */
+	}
+	printf("  the top step from %d to %d in 30 s; down the stair, off its top, while a step is left: %d of %d looks; "
+	       "steps laid with the walls of the one under them whole: %d of %d\n", top0, top, down, looks, walled, laid);
+	CHECK(top <= top0 - 5);
+	CHECK(down * 10 <= looks);
+	CHECK(laid >= 5 && walled == laid);
+	bs_free(s);
+}
+
+/* A STRAIGHT STAIR'S LIST, its steps alone (a riser, then its floor,
+ * bottom first): nothing between one floor and the next step, so the
+ * climb's edge first (build_part) takes it in its order as it always did --
+ * each voxel laid the first left in the list as it stood a moment before. */
+static int straight_cell(int i, int *x, int *y, int *z, int *floor)
+{
+	int k, c, n = 0;
+
+	for (k = base_k(); k >= 0; k--)
+		for (c = 1; c >= 0; c--)
+			if (step_z(k) + c < G && n++ == i) { *x = SX0 - k; *y = SY; *z = step_z(k) + c; *floor = !c; return 1; }
+	return 0;
+}
+
+/* ...and BABEL'S WIDEN LIST (bw_lay_one, bw_lay_between): what widens the
+ * stair (its band on the row beside it, no floors said), then the band on
+ * the row on its other side, its steps said floors. The climb is the list
+ * from its first floor on: the widening goes before it, in its order, the
+ * band's first step laid or not (the band's next step pulled ahead of the
+ * widening once its first was there: babel, straight, falls 85 -> 108) */
+static int widen_cell(int i, int *x, int *y, int *z, int *floor)
+{
+	int k, c, row, n = 0;
+
+	for (row = SY + 1; row >= SY - 1; row -= 2)
+		for (k = base_k(); k >= 0; k--)
+			for (c = 1; c >= 0; c--)
+				if (step_z(k) + c < G && n++ == i) {
+					*x = SX0 - k; *y = row; *z = step_z(k) + c; *floor = row == SY - 1 && !c;
+					return 1;
+				}
+	return 0;
+}
+
+/* one builder on `build_part stair`, the list `cell`, those of `laid`
+ * there before (and the first n_band of the list's floors): how many it
+ * lays in 60 s, how many of them the first left in the list, and how many
+ * while a part before it in the list, on another row, was left */
+static void lay_in_order(int (*cell)(int, int *, int *, int *, int *), int (*laid_cell)(int, int *, int *, int *, int *), int n_band,
+                         int *laid, int *in_order, int *rows_ahead)
+{
+	bs_sim *s = tower_field();
+	int i, x, y, z, fl, n, len = 0, next = -1, solid[512], floors = 0;
+	char *text = calloc(1, 1 << 16), *msg;
+
+	for (n = 0; laid_cell && laid_cell(n, &x, &y, &z, &fl); n++)
+		bs_box(s, x, y, z, x, y, z, 1);
+	for (n = 0; cell(n, &x, &y, &z, &fl); n++) {
+		len += snprintf(text + len, (1 << 16) - (size_t)len, "%s%d %d %d%s", n ? "; " : "", x, y, z, fl ? " floor" : "");
+		solid[n] = fl && floors++ < n_band;
+		if (solid[n])
+			bs_box(s, x, y, z, x, y, z, 1);
+	}
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "edit=all");
+	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
+	msg = malloc((size_t)len + 32);
+	sprintf(msg, "blueprint.stair@1=%s", text);
+	bs_set(s, BL_NO_PLAYER, msg);
+	free(msg); free(text);
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo build_part stair\n\twait 1\n");
+	bs_add(s, 0, 1, 1, 6, BL_GUN_RIFLE, 300u, (float)(SX0 - base_k()) - 3.5f, (float)SY + 0.5f, 1, 0);
+	*laid = *in_order = *rows_ahead = 0;
+	for (i = 0; i < 60 * 60; i++) {
+		s->p[0].blocks = 50;
+		for (next = -1, n = 0; cell(n, &x, &y, &z, &fl) && next < 0; n++)
+			if (!solid[n]) next = n;
+		bs_step(s);
+		for (n = 0; cell(n, &x, &y, &z, &fl); n++)
+			if (!solid[n] && bc_map_solid(s->truth, x, y, z)) {
+				solid[n] = 1;
+				int m, x2, y2, z2, f2, ahead = 0;
+
+				for (m = 0; m < n && cell(m, &x2, &y2, &z2, &f2); m++)
+					ahead |= !solid[m] && y2 != y;
+				(*laid)++;
+				*in_order += n == next;
+				*rows_ahead += ahead;
+			}
+	}
+	bs_free(s);
+}
+
+static void test_straight_in_order(void)
+{
+	int laid, in_order, ahead;
+
+	printf("a straight stair from nothing, one builder: its voxels laid in its list's order\n");
+	lay_in_order(straight_cell, NULL, 0, &laid, &in_order, &ahead);
+	printf("  %d voxels laid in 60 s, %d of them the first left in the list\n", laid, in_order);
+	CHECK(laid >= 10);
+	CHECK(in_order == laid);
+	printf("babel's widen list beside the stair, the band's first step laid: the widening first\n");
+	lay_in_order(widen_cell, straight_cell, 1, &laid, &in_order, &ahead);
+	printf("  %d voxels laid in 60 s; of the band's, laid while the widening was not all there: %d\n", laid, ahead);
+	CHECK(laid >= 10);
+	CHECK(ahead == 0);
+}
+
 /* the cell of the corridor's climb still to come (corridor_cell's index):
  * its first step cell not solid, bottom up, a riser before its floor; -1
  * with the steps all there */
@@ -1860,6 +2023,8 @@ int main(void)
 	test_corridor_room();
 	test_corridor_climb();
 	test_corridor_edge_far();
+	test_corridor_edge_first();
+	test_straight_in_order();
 	test_focus();
 	test_far_man();
 	test_brace();
