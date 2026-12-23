@@ -8,7 +8,7 @@ ends with something to run and what you should see.
 
 It is a tutorial. The reference -- every keyword's exact meaning, every
 format -- is [`../TREES.md`](../TREES.md), and the words a tree may use
-are [`../VOCAB.md`](../VOCAB.md). A desktop editor that checks a tree as you type and tries it on bots at once is in [`tools/tree-editor`](../../tools/tree-editor/README.md).
+are [`../VOCAB.md`](../VOCAB.md). A desktop editor that checks a tree as you type and tries it on bots at once is in [`editor/`](../editor/README.md).
 
 **The tool** is `bttree`. On a server it is already there:
 `docker exec lsd bttree ...`. From a checkout, build it once with `make

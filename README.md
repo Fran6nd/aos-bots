@@ -27,6 +27,7 @@ LSd (sandboxed, one thread, 60 ticks a second)        botd (its own process and 
 |---|---|
 | [trees/README.md](trees/README.md) | **start here**: writing a tree, step by step, to one running on a server |
 | [TREES.md](TREES.md) | the reference: every keyword, how a tree is compiled and run, what a server script can do, watching a bot think, the JSON a tool is built on and the `lsdctl bots` operations |
+| [editor/README.md](editor/README.md) | the tree editor: a desktop program to write a tree and try it on bots at once, on a server of its own in Docker |
 | [VOCAB.md](VOCAB.md) | the words a tree may use (generated: `make doc`; `make test` fails when it is stale) |
 | `core/*.h` | each module's header is its documentation; `core/bt.h` the tree runtime, `core/engine.h` the door between the host and the core |
 | [DECISIONS.md](DECISIONS.md) | every choice of WHAT to do still made in C, and where each should go (the tree, a word's argument, a setting) |
