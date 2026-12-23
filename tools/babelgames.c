@@ -82,7 +82,12 @@
  *             up, and the engine's plans and replans. BG_FALLS=1 prints
  *             each of them on stderr: where he left from, the step he was
  *             on and whether its end held a floor (in the truth and in the
- *             engine's map, then and at his death), where he died;
+ *             engine's map, then and at his death), where he died, where he
+ *             stood; and of every fall, where he stood as he left his floor
+ *             (stood_where: a stair's step -- its top or under it, the walls
+ *             beside it --, a wall's top, the band, the platform, the
+ *             ground, a block on no stair; a man beside him or not), off
+ *             the side or along the stairs, and whether the floor was gone;
  *   up high   man-minutes 12 voxels or more over the ground, for falls to be
  *             set against: more men up there fall more;
  *   stale     the engine's own count (TREES' stale: engine.c), its mean,
@@ -177,6 +182,7 @@ static int kept_gone[2];            /* the same falls: the floor he left gone by
 
 typedef struct { char name[72][100]; int n[72], count; } tallies;
 static tallies left_how;            /* falls with the floor still there: what he ran as he left it, how */
+static tallies stood_how;           /* falls: where he stood as he left his floor (stood_where) */
 static tallies own_how;             /* falls whose floor his own team took: what that man ran as he took it */
 static tallies miss_how;            /* a route's jumps missed (dead in the air or not): what he ran as he took off, how, and whether high up */
 
@@ -200,6 +206,45 @@ static void tally_print(const tallies *t, const char *title, int most)
 		for (j = i; j > 0 && t->n[order[j]] > t->n[order[j - 1]]; j--) { c = order[j]; order[j] = order[j - 1]; order[j - 1] = c; }
 	printf("%s\n", title);
 	for (i = 0; i < t->count && i < most; i++) printf("    %4d  %s\n", t->n[order[i]], t->name[order[i]]);
+}
+
+/* WHERE A MAN STOOD as he left his floor (fx, fy, fz: the voxel under
+ * him): the platform; a step of a stair -- his own team's or theirs, its
+ * top as it stands (bw_top), under it or over it (a step with a gap under
+ * it), and the walls beside it at his feet' height (a corridor's: 0, 1 or
+ * 2) --; a stair's wall top (a corridor's wall stood on); the band between
+ * a team's two stairs; the ground; else a block on none of these, built
+ * (a route's, a pillar, a bridge); and whether a man stood within 1.5 of
+ * him then. Into out. */
+static void stood_where(const bs_sim *s, const bw_stairs *st, int i, int fx, int fy, int fz, char *out, size_t n)
+{
+	const bs_player *p = &s->p[i];
+	int t, w, j, near = 0;
+	char a[80] = "";
+
+	for (j = 0; j < MEN; j++)
+		near += j != i && s->p[j].alive && fabsf(s->p[j].body.pos.x - p->body.pos.x) < 1.5f &&
+		        fabsf(s->p[j].body.pos.y - p->body.pos.y) < 1.5f && fabsf(bc_body_feet(&s->p[j].body) - bc_body_feet(&p->body)) < 2.5f;
+	if (fx >= 206 && fx <= 305 && fy >= 240 && fy <= 271)
+		snprintf(a, sizeof a, "the platform");
+	for (t = 1; t <= 2 && !a[0]; t++)
+		for (w = 0; w < 2 && !a[0]; w++) {
+			int row = bw_row(st, w), k = t == 1 ? 205 - fx : fx - 306, top = bw_top(s, t, w, st);
+			const char *whose = p->team == t ? "own" : "their";
+
+			if (k < 0 || k >= st->n[t - 1][w])
+				continue;
+			if (fy == row && fz == 2 + k)
+				snprintf(a, sizeof a, "%s stair %d, a step %s, walls %d", whose, w + 1,
+				         top < 0 || k < top ? "over its top" : k == top ? "its top" : k - top <= 2 ? "1-2 under its top" : "3+ under its top",
+				         bw_solid(s, fx, row - 1, fz - 1) + bw_solid(s, fx, row + 1, fz - 1));
+			else if ((fy == row - 1 || fy == row + 1) && bw_cell(st, t, w, fx, fy, fz))
+				snprintf(a, sizeof a, "%s stair %d, a wall's top", whose, w + 1);
+		}
+	if (!a[0])
+		snprintf(a, sizeof a, "%s", fz >= bw_ground(s, fx, fy) ? "the ground"
+		                           : bw_cell(st, 1, 2, fx, fy, fz) || bw_cell(st, 2, 2, fx, fy, fz) ? "the band" : "a block on no stair");
+	snprintf(out, n, "%.70s; %s", a, near ? "a man beside" : "alone");
 }
 
 static int by_time(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return d < 0 ? -1 : d > 0; }
@@ -554,7 +599,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 	int i, k, t, had[2][2] = { { 0, 0 }, { 0, 0 } }, cut = 0, fell = 0, stale = 0, alive = 0, cells[2] = { -1, -1 };
 	team_game tg[2];
 	double whole[2] = { -1, -1 }, all[2] = { -1, -1 }, first_up[2] = { -1, -1 }, pick = -1, end[2], lng = 0;
-	static struct { char left[100]; int alive, raider, nades, floor[4][3], floors, high; double from, air, shot_at; int hp0, routed, dropped, so; float near, lx, ly, lz; int to[3], tok, tofloor; bc_v3 at; const taken *lost; int kept; taken lost_to; } m[MEN];
+	static struct { char left[100], where[100]; int alive, raider, nades, floor[4][3], floors, high; double from, air, shot_at; int hp0, routed, dropped, so; float near, lx, ly, lz; int to[3], tok, tofloor; bc_v3 at; const taken *lost; int kept; taken lost_to; } m[MEN];
 
 	memset(m, 0, sizeof m);
 	memset(tg, 0, sizeof tg);
@@ -650,8 +695,13 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 			if (p->alive && p->body.airborne && m[i].air < 0.0) {
 				/* off his floor: is it still there, or who took it */
 				const taken *by = took_near(s->time, 0.5, p->body.pos.x, p->body.pos.y);
-				int c;
+				int c, f;
 
+				/* where he stood: the voxel under his middle, else one under a sole */
+				for (f = c = 0; c < m[i].floors; c++)
+					if (m[i].floor[c][0] == (int)floorf(p->body.pos.x) && m[i].floor[c][1] == (int)floorf(p->body.pos.y)) f = c;
+				if (m[i].floors) stood_where(s, &st, i, m[i].floor[f][0], m[i].floor[f][1], m[i].floor[f][2], m[i].where, sizeof m[i].where);
+				else snprintf(m[i].where, sizeof m[i].where, "nothing under him");
 				m[i].air = now; m[i].routed = b && b->mv.has_route; m[i].dropped = 0; m[i].lx = p->body.pos.x; m[i].ly = p->body.pos.y; m[i].lz = bc_body_feet(&p->body); m[i].tok = -1;
 				if (b && b->mv.has_route && b->mv.cmd.step >= 0 && b->mv.cmd.step < b->mv.route.n) {
 					const bc_nav_step *st2 = &b->mv.route.steps[b->mv.cmd.step];
@@ -705,6 +755,16 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 					const taken *l = m[i].lost;
 
 					fell++;
+					if (m[i].air >= 0.0) {
+						char wh[128];
+
+						/* off the side: across the stairs' rows (y), or along them */
+						snprintf(wh, sizeof wh, "%.80s; %s%s", m[i].where,
+						         fabsf(p->body.pos.y - m[i].ly) > fabsf(p->body.pos.x - m[i].lx) ? "off the side" : "along", m[i].kept ? "" : "; the floor gone");
+						tally_add(&stood_how, wh);
+					} else {
+						tally_add(&stood_how, "not in the air");
+					}
 					if (m[i].air >= 0.0 && (m[i].tok == BC_NAV_JUMP || m[i].tok == BC_NAV_RUNJUMP)) {
 						char how[112];
 
@@ -722,12 +782,12 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 							for (c2 = 0; c2 < m[i].floors; c2++) still |= bw_solid(s, m[i].floor[c2][0], m[i].floor[c2][1], m[i].floor[c2][2]);
 							kept_gone[!still]++;
 							if (getenv("BG_FALLS"))
-								fprintf(stderr, "fall: seed %u t %.2f #%d hp %d left (%.1f %.1f %.1f) at %.2f, step %s to (%d %d %d), (truth z,z+1 %d%d engine %d%d; now truth %d%d) died (%.1f %.1f %.1f)%s; %s\n",
+								fprintf(stderr, "fall: seed %u t %.2f #%d hp %d left (%.1f %.1f %.1f) at %.2f, step %s to (%d %d %d), (truth z,z+1 %d%d engine %d%d; now truth %d%d) died (%.1f %.1f %.1f)%s; %s; stood on %s\n",
 								        seed, s->time, i, m[i].hp0, m[i].lx, m[i].ly, m[i].lz, m[i].air,
 								        m[i].tok >= 0 ? bc_nav_kind_name(m[i].tok) : "-", m[i].to[0], m[i].to[1], m[i].to[2],
 								        m[i].tofloor >> 3 & 1, m[i].tofloor >> 2 & 1, m[i].tofloor >> 1 & 1, m[i].tofloor & 1,
 								        bw_solid(s, m[i].to[0], m[i].to[1], m[i].to[2]), bw_solid(s, m[i].to[0], m[i].to[1], m[i].to[2] + 1),
-								        p->body.pos.x, p->body.pos.y, bc_body_feet(&p->body), p->body.wade ? " wading" : "", m[i].left);
+								        p->body.pos.x, p->body.pos.y, bc_body_feet(&p->body), p->body.wade ? " wading" : "", m[i].left, m[i].where);
 						}
 					}
 					else if (!l) fell_unknown++;
@@ -1029,6 +1089,8 @@ int main(int argc, char **argv)
 	if (own_how.count)
 		/* the floor taken by his own team: what the man who took it ran then */
 		tally_print(&own_how, "  the floor taken by his own team, what the man who took it ran:", 14);
+	if (stood_how.count)
+		tally_print(&stood_how, "  falls, where he stood as he left his floor:", 24);
 	printf("up high: %.0f man-minutes of %.0f lived (%.0f on the platform), %.2f falls a minute of them\n", high_s / 60, lived_s / 60, plat_s / 60,
 	       high_s > 0 ? 60 * falls / high_s : 0.0);
 	printf("stale: mean %.2f%%, worst game %.2f%%, longest %.0f s: %s\n", ss / n, sm, longest, longest_why);
