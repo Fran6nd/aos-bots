@@ -19,12 +19,19 @@
  *   taken     the calls some bot took, and the takers a call;
  *   at it     man-seconds of takers running the call's word (`do suppress`,
  *             `do destroy`), their rounds then, the men of theirs they hit
- *             then, and how many of them died while the call lasted;
+ *             then, and how many of them died running it (not a death of
+ *             one running something else meanwhile);
  *   suppress  the calls in which the man called on was hit by one of them;
  *   destroy   the blocks of the structures taken on (theirs, joined to the
  *             block, as `destroy` finds them: at most BC_DESTROY_MOST), and
  *             how many were down when the call ended (its life, or no
- *             taker held it any more). */
+ *             taker held it any more); and apart, the calls taken by men
+ *             who could take a block of it out from where they stood
+ *             (bc_theirs_from_here, when it was made) and those taken by
+ *             the one man the engine sends when nobody could: the takers'
+ *             man-seconds walking to a cut, at one (rounds at a block, a
+ *             grenade, the spade) and on something else, the cuts begun,
+ *             the blocks down, the deaths on the call's own steps. */
 #ifndef CALLER_H
 #define CALLER_H
 
@@ -40,7 +47,12 @@ typedef struct cl_call {
 	double at, until;
 	int n_part, part[CL_PART][3];
 	char was[64][24];              /* what each bot ran when the call was made (two words) */
+	uint8_t reach[64];             /* destroy: could take a block out from where it stood, then */
+	uint8_t cutting[64], answering[64];
 } cl_call;
+
+/* destroy's takers, those in reach and the one man (CL_FAR) */
+enum { CL_NEAR = 0, CL_FAR = 1, CL_WALK = 0, CL_CUT = 1, CL_ELSE = 2 };
 
 static struct {
 	int pid, kinds, next_kind, men;
@@ -55,6 +67,9 @@ static struct {
 	float seen_pos[BL_MAX_PLAYERS][3];
 	char left[CL_KINDS][CL_WORDS][24];   /* what the takers left for a call, and how many times */
 	int left_n[CL_KINDS][CL_WORDS], lefts[CL_KINDS];
+	int d_calls[2], d_takers[2], d_cuts[2], d_died[2];
+	double d_secs[2][3];
+	long d_part[2], d_down[2];
 } cl;
 
 static const char *const CL_NAME[CL_KINDS] = { "suppress", "destroy" };
@@ -95,6 +110,16 @@ static inline int cl_sees(const bs_sim *s, const bs_player *p, const bs_player *
 	a.x = p->body.pos.x; a.y = p->body.pos.y; a.z = p->body.pos.z;
 	b.x = t->body.pos.x; b.y = t->body.pos.y; b.z = t->body.pos.z;
 	return bc_sight_clear(s->truth, a, b);
+}
+
+/* a destroy taker at a cut: rounds at a block, a grenade on its way or
+ * awaited, the spade at its stand */
+static inline int cl_cutting(const bs_sim *s, int i)
+{
+	const bc_bot *b = bc_engine_bot(s->e, i);
+
+	return b && (b->wish.fire_block || b->nade.phase != 0 || (b->bld.blast && s->e->now < b->bld.edit_at) ||
+	             (b->bld.started && b->wish.tool == BL_TOOL_SPADE && b->wish.move == BC_MOVE_NONE));
 }
 
 /* what he sees of team 2, every tick: who, when, where */
@@ -234,8 +259,15 @@ static inline void cl_end(const bs_sim *s)
 	int k;
 
 	if (c->kind == CL_DESTROY && c->n_takers > 0) {
+		int far = !c->reach[c->takers[0]], down = 0;
+
+		for (k = 0; k < c->n_part; k++) down += !cl_theirs(s, c->part[k][0], c->part[k][1], c->part[k][2]);
 		cl.part_n += c->n_part;
-		for (k = 0; k < c->n_part; k++) cl.part_down += !cl_theirs(s, c->part[k][0], c->part[k][1], c->part[k][2]);
+		cl.part_down += down;
+		cl.d_calls[far]++;
+		cl.d_takers[far] += c->n_takers;
+		cl.d_part[far] += c->n_part;
+		cl.d_down[far] += down;
 	}
 	if (c->kind == CL_SUPPRESS) cl.target_hit += c->hit;
 	c->on = 0;
@@ -257,6 +289,8 @@ static inline void cl_tick(bs_sim *s)
 				if (b && b->ping.taken && s->p[i].team == 1 && s->e->now < b->ping.until && b->ping.by == cl.pid &&
 				    b->ping.kind == (c->kind == CL_SUPPRESS ? BC_PING_SUPPRESS : BC_PING_DESTROY) && c->n_takers < CL_TAKERS) {
 					c->takers[c->n_takers++] = i;
+					c->cutting[i] = 0;
+					c->answering[i] = 0;
 					cl_left(c->kind, c->was[i]);
 					cl.shots0[i] = s->p[i].shots; cl.hits0[i] = s->p[i].hits; cl.deaths0[i] = s->p[i].deaths;
 				}
@@ -275,7 +309,19 @@ static inline void cl_tick(bs_sim *s)
 				cl.rounds[c->kind] += s->p[i].shots - cl.shots0[i];
 				cl.hits[c->kind] += s->p[i].hits - cl.hits0[i];
 			}
-			cl.died[c->kind] += s->p[i].deaths - cl.deaths0[i];
+			if (s->p[i].deaths > cl.deaths0[i] && c->answering[i]) {
+				/* died on the call's own steps */
+				cl.died[c->kind]++;
+				if (c->kind == CL_DESTROY) cl.d_died[!c->reach[c->takers[0]]]++;
+			}
+			c->answering[i] = (uint8_t)cl_answering(s, i, c->kind);
+			if (c->kind == CL_DESTROY && s->p[i].alive) {
+				int far = !c->reach[c->takers[0]], cut = c->answering[i] && cl_cutting(s, i);
+
+				cl.d_secs[far][!c->answering[i] ? CL_ELSE : cut ? CL_CUT : CL_WALK] += 1.0 / 60.0;
+				cl.d_cuts[far] += cut && !c->cutting[i];
+				c->cutting[i] = (uint8_t)cut;
+			}
 			cl.shots0[i] = s->p[i].shots; cl.hits0[i] = s->p[i].hits; cl.deaths0[i] = s->p[i].deaths;
 			held |= b && b->ping.taken && s->e->now < b->ping.until && b->ping.by == cl.pid;
 		}
@@ -318,6 +364,15 @@ static inline void cl_tick(bs_sim *s)
 		if (!cl_their_block(s, v)) { cl.none[CL_DESTROY]++; return; }
 		cl_structure(s, c, v);
 		c->until = s->time + 60.0;
+		{
+			bl_vec3 at = { (float)v[0] + 0.5f, (float)v[1] + 0.5f, (float)v[2] };
+
+			for (i = 0; i < cl.men; i++) {
+				bc_bot *b = bc_engine_bot(s->e, i);
+
+				c->reach[i] = (uint8_t)(b && s->p[i].alive && bc_theirs_from_here(b, at, BC_DESTROY_R));
+			}
+		}
 		bs_ping(s, cl.pid, (float)v[0] + 0.5f, (float)v[1] + 0.5f, (float)v[2], "Destroy this");
 	}
 	for (i = 0; i < cl.men; i++) cl_word(s, i, c->was[i], sizeof c->was[i]);
@@ -350,6 +405,16 @@ static inline void cl_print(void)
 		if (k == CL_SUPPRESS) printf("; the man called on hit by the team in %d calls", cl.target_hit);
 		if (k == CL_DESTROY) printf("; of the structures taken on %ld blocks, %ld down at the call's end", cl.part_n, cl.part_down);
 		printf("\n");
+		if (k == CL_DESTROY) {
+			int f;
+
+			for (f = 0; f < 2; f++)
+				printf("           %s %d calls, %d takers; man-seconds walking to a cut %.0f, at one %.0f, on something else %.0f; "
+				       "%d cuts begun; %ld of %ld blocks down; %d died on its steps\n",
+				       f ? "by the one man (nobody in reach):" : "by men in reach:", cl.d_calls[f], cl.d_takers[f],
+				       cl.d_secs[f][CL_WALK], cl.d_secs[f][CL_CUT], cl.d_secs[f][CL_ELSE], cl.d_cuts[f], cl.d_down[f],
+				       cl.d_part[f], cl.d_died[f]);
+		}
 		if (cl.lefts[k]) {
 			int j, done[CL_WORDS] = { 0 };
 

@@ -19,6 +19,10 @@
  *     wall stands; with grenades, the bunker one thick and our wall right
  *     behind it, a team-mate beside them: nobody of ours hurt, none of our
  *     blocks gone;
+ *   - "Destroy this" asked first of who can take a block of it out from
+ *     where he stands: a rifleman 70 off takes it and cuts from there, a
+ *     nearer SMG past his gun's reach for a block does not; with nobody in
+ *     reach, one man, the nearest;
  *   - "Destroy this" on a bunker of ours: nobody's;
  *   - a structure of theirs past what one call takes (BC_DESTROY_MOST):
  *     the second call takes what is left;
@@ -451,6 +455,60 @@ static void test_destroy_nades(void)
 	}
 }
 
+/* their bunker (18), "Destroy this" on its west face; nobody has a
+ * grenade. `reach`: a rifleman 70 off (in his gun's reach for a block, 83)
+ * and an SMG 45 off (past his, 41); else two SMGs 55 and 65 off */
+typedef struct reach_seen {
+	int took[2], moved, theirs;
+} reach_seen;
+
+static reach_seen reach_scene(int reach)
+{
+	bs_sim *s = field();
+	reach_seen w;
+	uint32_t keen = 800;
+	float x0[2];
+	int i, k;
+
+	memset(&w, 0, sizeof w);
+	bs_start(s);
+	players(s, "tdm");
+	for (i = 0; i < 2; i++) {
+		static const float off[2][2] = { { 70.0f, 45.0f }, { 55.0f, 65.0f } };
+
+		keen = seed_with(BC_T_TEAMWORK, 1.0f, 1.2f, keen + 1);
+		bs_add(s, i, 1, 1, 6, reach && i == 0 ? BL_GUN_RIFLE : BL_GUN_SMG, keen, (float)X - off[reach ? 0 : 1][i],
+		       (float)Y + 0.5f + (float)(i * 4), 1, 0);
+	}
+	box(s, THEM, X, Y - 1, G - 2, X + 2, Y + 1, G - 1);
+	for (i = 0; i < 2; i++) s->p[i].grenades = 0;
+	bs_run(s, 0.5);
+	for (i = 0; i < 2; i++) x0[i] = s->p[i].body.pos.x;
+	bs_ping(s, CALLER, (float)X, (float)Y + 0.5f, (float)G - 0.5f, "Destroy this");
+	bs_run(s, 0.1);
+	for (i = 0; i < 2; i++) w.took[i] = bc_engine_bot(s->e, i)->ping.taken != 0;
+	for (k = 0; k < 60 * 20; k++) {
+		bs_step(s);
+		if (fabsf(s->p[0].body.pos.x - x0[0]) > w.moved) w.moved = (int)fabsf(s->p[0].body.pos.x - x0[0]);
+	}
+	w.theirs = solid_in(s, X, Y - 1, G - 2, X + 2, Y + 1, G - 1);
+	bs_free(s);
+	return w;
+}
+
+static void test_destroy_reach(void)
+{
+	reach_seen in = reach_scene(1), none = reach_scene(0);
+
+	printf("destroy (tdm): a rifleman 70 off in his reach, an SMG 45 off past his; then two SMGs 55 and 65 off, past theirs\n");
+	printf("  took it: the rifleman %d, the SMG %d; the rifleman moved %d across, theirs left %d of 18 after 20 s\n",
+	       in.took[0], in.took[1], in.moved, in.theirs);
+	printf("  nobody in reach: the SMG 55 off %d, 65 off %d\n", none.took[0], none.took[1]);
+	CHECK(in.took[0] && !in.took[1]);
+	CHECK(in.moved <= 2 && in.theirs < 18);      /* cut from where he stands */
+	CHECK(none.took[0] && !none.took[1]);        /* one man, the nearest */
+}
+
 static void test_destroy_ours(void)
 {
 	down_seen w = destroy_scene("tdm", US, 1, 0);
@@ -526,6 +584,7 @@ int main(void)
 	test_suppress_shotgun();
 	test_destroy();
 	test_destroy_nades();
+	test_destroy_reach();
 	test_destroy_ours();
 	test_destroy_cap();
 	printf("%d checks, %d failed\n", checks, failed);

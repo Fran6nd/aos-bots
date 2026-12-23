@@ -1154,6 +1154,23 @@ static int part_how(bc_bot *b, const cut_ask *q, int x, int y, int z)
 	return edit_stand(b, NULL, x, y, z, 0) ? 1 : 0;
 }
 
+/* a block of theirs about the place it can take out from where it stands:
+ * part_how's first answer, with no item (the tree's, not known here) */
+int bc_theirs_from_here(bc_bot *b, bl_vec3 at, int r)
+{
+	int ax = (int)floorf(at.x), ay = (int)floorf(at.y), az = (int)floorf(at.z), x, y, z;
+	int grenades = bc_me(b)->grenades > 0;
+
+	for (z = az - r; z <= az + r; z++)
+		for (y = ay - r; y <= ay + r; y++)
+			for (x = ax - r; x <= ax + r; x++)
+				if ((x - ax) * (x - ax) + (y - ay) * (y - ay) + (z - az) * (z - az) <= r * r &&
+				    theirs(b, x, y, z) && open_face(b->e->map, x, y, z) &&
+				    ((grenades && grenade_takes(b, x, y, z, NULL)) || gun_takes(b, x, y, z, NULL)))
+					return 1;
+	return 0;
+}
+
 /* a voxel of it given up: not chosen again (to the end of the list, past
  * `live`), still counted as standing */
 static void part_drop(bc_bot *b, int x, int y, int z)

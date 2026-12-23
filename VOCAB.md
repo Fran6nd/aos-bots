@@ -46,7 +46,7 @@ For `if` and `unless`: true or false. One marked *short for* a comparison of a [
 - **`has_search`** -- there is a place worth searching: a lost man, a hit's source, a noise, a told sighting
 - **`alert <calm|suspicious|engaged>`** -- its alertness is that
   - `level`: one of `calm|suspicious|engaged`; must be given
-- **`ping_called [enemy|help|go|suppress|destroy]`** -- a team-mate's ping was given to this bot to answer (of that kind, if said): `suppress` covering fire on the place (given to who sees it within its gun's reach), `destroy` the other team's structure there
+- **`ping_called [enemy|help|go|suppress|destroy]`** -- a team-mate's ping was given to this bot to answer (of that kind, if said): `suppress` covering fire on the place (given to who sees it within its gun's reach), `destroy` the other team's structure there (given to who can take a block of it out from where he stands; with nobody so placed, to one man, the nearest)
   - `kind`: one of `enemy|help|go|suppress|destroy`; left out: any kind
 - **`ping_ahead [enemy|help|go|suppress|destroy]`** -- a team-mate's ping is this bot's to answer (`ping_called`) and no man of theirs in sight is nearer than it would close to (its hold range and the margin inside which `fight` strafes): a call it answers ahead of a fight with a man farther off
   - `kind`: one of `enemy|help|go|suppress|destroy`; left out: any kind

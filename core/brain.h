@@ -745,6 +745,10 @@ int bc_block_team(const bc_engine *e, int x, int y, int z);
 int bc_theirs_at(const bc_engine *e, int team, int x, int y, int z);
 /* ... any such within r of the place (a structure there to destroy) */
 int bc_theirs_near(const bc_engine *e, int team, bl_vec3 at, int r);
+/* ... and one of those it can take out from where it stands, as `destroy`
+ * takes a block out from where it stands: a grenade that lands with it in
+ * the crater, or its gun's rounds (in sight, in its reach for a block) */
+int bc_theirs_from_here(bc_bot *b, bl_vec3 at, int r);
 /* an errand at that place is over: a ping it answered there (the place
  * `ping` or `caller`) is answered, and is nobody's now */
 void bc_ping_answered(bc_bot *b, const char *place);

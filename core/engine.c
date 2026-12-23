@@ -1798,7 +1798,7 @@ static void map_changed(bc_engine *e, const bc_map_change *c, int by)
 static void ev_ping(bc_engine *e, int by, const bl_ev_ping *ev)
 {
 	char reason[65];
-	int team, kind, taken = 0, round;
+	int team, kind, taken = 0, round, pass;
 	bc_ping *pg;
 
 	if (by == BL_NO_PLAYER || !e->have_world)
@@ -1825,49 +1825,54 @@ static void ev_ping(bc_engine *e, int by, const bl_ev_ping *ev)
 	 * Covering fire is asked of who can give it from where he is: the
 	 * place in his sight and his gun's reach (bc_place_in_reach), however
 	 * far -- a man up on a perch the first --, the nearest of those. A
-	 * structure to take down stands until it is: the nearest, however
-	 * far. */
-	for (round = 0; round < e->ping_takers; round++) {
-		bc_bot *best = NULL;
-		float bd = 1e30f;
-		int i;
+	 * structure to take down is asked first of who can take a block of it
+	 * out from where he is (bc_theirs_from_here), the nearest of those;
+	 * with nobody so placed, of one man, the nearest however far: a call
+	 * is not let go unanswered, and a far one costs one man. */
+	for (pass = 0; pass < (kind == BC_PING_DESTROY ? 2 : 1) && !taken; pass++)
+		for (round = 0; round < (pass ? 1 : e->ping_takers); round++) {
+			bc_bot *best = NULL;
+			float bd = 1e30f;
+			int i;
 
-		for (i = 0; i < e->max_bots; i++) {
-			bc_bot *b = &e->bots[i];
-			const bl_player *p;
-			float dx, dy, d, tw;
+			for (i = 0; i < e->max_bots; i++) {
+				bc_bot *b = &e->bots[i];
+				const bl_player *p;
+				float dx, dy, d, tw;
 
-			if (!b->used || !b->alive || b->pid == by)
-				continue;
-			p = &e->w.players[b->pid];
-			tw = b->persona.trait[BC_T_TEAMWORK];
-			if (p->team != team || tw < 0.7f || (b->ping.taken && e->now < b->ping.until))
-				continue;
-			dx = p->pos.x - ev->pos.x; dy = p->pos.y - ev->pos.y;
-			if (kind == BC_PING_SUPPRESS) {
-				float dz = p->pos.z - ev->pos.z;
-
-				if (!bc_place_in_reach(b, ev->pos))
+				if (!b->used || !b->alive || b->pid == by)
 					continue;
-				d = sqrtf(dx * dx + dy * dy + dz * dz);
-			} else {
-				d = sqrtf(dx * dx + dy * dy);
-				if (d > e->ping_radius && kind != BC_PING_DESTROY)
+				p = &e->w.players[b->pid];
+				tw = b->persona.trait[BC_T_TEAMWORK];
+				if (p->team != team || tw < 0.7f || (b->ping.taken && e->now < b->ping.until))
 					continue;
+				dx = p->pos.x - ev->pos.x; dy = p->pos.y - ev->pos.y;
+				if (kind == BC_PING_SUPPRESS) {
+					float dz = p->pos.z - ev->pos.z;
+
+					if (!bc_place_in_reach(b, ev->pos))
+						continue;
+					d = sqrtf(dx * dx + dy * dy + dz * dz);
+				} else {
+					d = sqrtf(dx * dx + dy * dy);
+					if (d > e->ping_radius && kind != BC_PING_DESTROY)
+						continue;
+					if (kind == BC_PING_DESTROY && pass == 0 && !bc_theirs_from_here(b, ev->pos, BC_DESTROY_R))
+						continue;
+				}
+				d /= tw;
+				if (d < bd) { bd = d; best = b; }
 			}
-			d /= tw;
-			if (d < bd) { bd = d; best = b; }
+			if (!best)
+				break;
+			best->ping.taken = pg->id;
+			best->ping.pos = ev->pos;
+			best->ping.kind = (uint8_t)kind;
+			best->ping.by = (uint8_t)by;
+			best->ping.until = pg->until;
+			best->jolt = 1;
+			taken++;
 		}
-		if (!best)
-			break;
-		best->ping.taken = pg->id;
-		best->ping.pos = ev->pos;
-		best->ping.kind = (uint8_t)kind;
-		best->ping.by = (uint8_t)by;
-		best->ping.until = pg->until;
-		best->jolt = 1;
-		taken++;
-	}
 	pg->takers = (uint8_t)taken;
 }
 
