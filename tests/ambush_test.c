@@ -41,7 +41,7 @@ static void hills(bs_sim *s)
 			bs_box(s, x, y, top, x, y, G - 1, 1);
 		}
 }
-static void compound(bs_sim *s) { as_compound(s, NULL, G, SX, SY, HALF, GATE); }
+static void compound(bs_sim *s) { as_compound(s, NULL, G, SX, SY, HALF, GATE, -1); }
 static void alley(bs_sim *s) { as_alley(s, NULL, G, SX, SY, 80); }
 /* the yard, and a tower east of it 20 high: a man on it sees into the yard
  * from some 50 away, beyond a shotgun's reach */
@@ -301,11 +301,81 @@ static void test_wait(void)
 	bs_free(s);
 }
 
+static int on_ambush(bs_sim *s, int pid)
+{
+	const bc_bot *b = bc_engine_bot(s->e, pid);
+
+	return b && s->p[pid].alive && b->amb.spot >= 0 && b->amb.waiting;
+}
+
+/* THE ROLE in a mode's tree (`tree`): six shotguns of team 1, one man of
+ * team 2 kept out of the way (no bot). Some of the six draw the role, two
+ * at most hold a spot at a time; once one waits, the man is put on the
+ * tower, in its sight beyond reach, his back turned: the ambusher stays,
+ * held above the man in sight. Out in the open nobody takes the role's
+ * word at all. */
+static void role_pass(const char *tree, void (*lay)(bs_sim *s), int *ever, int *most, int *stayed, int *waited)
+{
+	bs_sim *s = scene(lay);
+	char set[64];
+	int i, k, waiter = -1, since = -1;
+
+	snprintf(set, sizeof set, "tree=%s", tree);
+	bs_set(s, BL_NO_PLAYER, set);
+	for (i = 0; i < 6; i++) bs_add(s, i, 1, 1, 6, BL_GUN_SHOTGUN, 200u + (uint32_t)i, 300.5f, 250.5f + 2.0f * (float)i, 1, 0);
+	bs_add(s, 6, 0, 2, 6, BL_GUN_RIFLE, 12, 60.5f, 60.5f, 1, 0);
+	*ever = *most = *stayed = *waited = 0;
+	for (k = 0; k < 60 * 120; k++) {
+		int n = 0;
+
+		bs_step(s);
+		for (i = 0; i < 6; i++) {
+			n += on_ambush(s, i);
+			if (on_ambush(s, i)) *ever |= 1 << i;
+		}
+		if (n > *most) *most = n;
+		if (waiter < 0 && lay == yard_tower) {
+			for (i = 0; i < 6 && waiter < 0; i++) if (on_ambush(s, i)) waiter = i;
+			if (waiter >= 0) {
+				bc_body_place(&s->p[6].body, s->truth, 395.5f, 256.5f, G - 20, 0);
+				s->p[6].ori.x = 1.0f; s->p[6].ori.y = 0.0f; s->p[6].ori.z = 0.0f;
+				since = k;
+			}
+		}
+		if (waiter >= 0 && k - since < 600) {
+			*waited += 1;
+			*stayed += on_ambush(s, waiter);
+		}
+	}
+	bs_free(s);
+}
+
+static void test_role(void)
+{
+	static const char *const trees[3] = { "tdm", "ctf", "default" };
+	int t, ever, most, stayed, waited, n, i;
+
+	printf("the role: six shotguns of a team in each mode's tree, 120 s\n");
+	for (t = 0; t < 3; t++) {
+		role_pass(trees[t], yard_tower, &ever, &most, &stayed, &waited);
+		for (n = 0, i = 0; i < 6; i++) n += (ever >> i) & 1;
+		printf("  %-7s the yard: %d of 6 waited in ambush at some time, at most %d at once; with a man in sight beyond reach, the first stayed on its spot "
+		       "%d of %d ticks\n", trees[t], n, most, stayed, waited);
+		CHECK(n >= 1);
+		CHECK(most <= 2);
+		CHECK(waited == 600 && stayed == 600);
+		role_pass(trees[t], open_field, &ever, &most, &stayed, &waited);
+		printf("  %-7s the open: %d waited in ambush\n", trees[t], ever != 0);
+		CHECK(ever == 0);
+	}
+}
+
 int main(void)
 {
 	test_scenes();
 	test_walk();
 	test_wait();
+	test_role();
 	printf("%d checks, %d failed\n", checks, failed);
 	return failed != 0;
 }

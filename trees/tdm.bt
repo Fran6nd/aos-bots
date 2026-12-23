@@ -14,7 +14,9 @@
 #     a camper goes up to a perch and waits there, again and again; it
 #     fights, takes cover and looks into noises as anybody (all that is
 #     above its role in the list), and then goes back up. Rifles and smgs
-#     only: a shotgun is never one.
+#     only: a shotgun is never one. A shotgun may be an AMBUSHER instead:
+#     where the map has walls about their spawn it waits there, hidden,
+#     for a man to come within its reach (two of the team at most).
 
 tree tdm:
 pick every=1 sticky=0.2 noise=0
@@ -32,6 +34,8 @@ pick every=1 sticky=0.2 noise=0
 		tree tdm_under_fire
 	option none ping_ahead suppress x7        # a team-mate called for covering fire on a place it sees from here: rounds at it a while, a third of a load kept -- ahead of a man in sight farther off than it would close to (shot at first if in reach)
 		do suppress ping 8 0.3
+	option none ambushing x6                  # waiting in ambush by their spawn: held there, above a man in sight (it fires when one comes within reach); a call to cover a place is answered from the spot (above)
+		tree tdm_ambush
 	option none enemy_visible x5              # somebody in sight
 		tree tdm_contact
 	option none ping_called destroy x3        # a team-mate asked for a structure of theirs taken down
@@ -136,7 +140,42 @@ pick roll=once
 		tree tdm_sniper
 	option marksman gun_is smg x0.2           # an smg sometimes; a shotgun never
 		tree tdm_camper
+	option none gun_is shotgun x0.6           # an ambusher: a shotgun that waits by their spawn among walls
+		tree tdm_ambusher
 	option none always                        # anybody else: the search below
+		tree tdm_searcher
+
+# IN AMBUSH (a shotgun's role, below): on its spot by their spawn it waits,
+# its fire held, until a man comes within reach; it leaves after its
+# kills, when found, or out of patience (take_ambush). A call to cover a
+# place it sees is answered from the spot; one to take a structure down
+# takes it off the spot. Held there while it keeps its place among the
+# team's two.
+tree tdm_ambush:
+pick every=1 sticky=0.5 noise=0
+	option none ping_called destroy x3        # a structure of theirs to take down: it leaves the spot for that
+		do destroy ping
+	option none ping_ahead suppress x2        # covering fire on a place it sees, nobody of theirs close: from the spot
+		do suppress ping 8 0.3
+	option none slot ambush 2                 # its wait, and its place among the team's two
+		do take_ambush
+
+# AN AMBUSHER: a shotgun that waits by their spawn where the map has walls
+# about it (the score `ambush`: a spot free; none on open ground). Two of
+# the team at most (`slot ambush 2`); the others, and it with no spot,
+# search as anybody does.
+tree tdm_ambusher:
+pick every=1 sticky=0.5 noise=0
+	option none ambush shotgun x10            # a spot free by their spawn
+		tree tdm_ambush_slot
+	option none always
+		tree tdm_searcher
+
+tree tdm_ambush_slot:
+pick every=1 sticky=0.5 noise=0
+	option none slot ambush 2 x10             # one of the team's two: there, and wait
+		do take_ambush
+	option none always
 		tree tdm_searcher
 
 # A camper: up to a perch, wait there, and when that ends (two kills,

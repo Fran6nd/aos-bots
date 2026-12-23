@@ -64,6 +64,7 @@ enum {
 	AMB_FOUND_SECS = 120,   /* a spot found: nobody of the team takes it */
 	AMB_AGAIN_SECS = 90     /* a spot left: not taken again by the same man */
 };
+#define AMB_ON_SPOT 1.5f        /* within this of its spot, it is on it */
 #define AMB_LOOKED_AT 0.94f     /* his facing within 20 degrees of it: he looks at it */
 #define AMB_SHARE 0.75f
 #define AMB_CROUCH_EYE 1.35f    /* a crouched eye over the floor (body.h) */
@@ -343,6 +344,21 @@ static void spot_leave(bc_bot *b, int found)
 	b->amb.avoid_until = b->e->now + AMB_AGAIN_SECS;
 	b->amb.spot = b->amb.held = -1;
 	b->amb.waiting = 0;
+}
+
+int bc_ambush_holding(const bc_bot *b)
+{
+	const bl_player *me = bc_me(b);
+	const bc_perch *p;
+	bl_vec3 at;
+
+	if (me->team < 1 || me->team > 2 || b->amb.spot < 0 || b->amb.held != b->amb.spot)
+		return 0;
+	p = &b->e->ambush[me->team - 1].p[b->amb.spot];
+	if (!p->valid || p->claim != (int16_t)b->pid)
+		return 0;
+	at.x = (float)p->n.x + 0.5f; at.y = (float)p->n.y + 0.5f; at.z = me->pos.z;
+	return flat(at, me->pos) <= AMB_ON_SPOT;
 }
 
 void bc_ambush_bot_gone(bc_bot *b)

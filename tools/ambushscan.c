@@ -5,7 +5,8 @@
  *
  * For each ground -- the open field, the walled yard and the alley of the
  * tests (ambush_scene.h), modegames' town (town_world.h), babel's hills
- * with its platform and stairs (babel_world.h, seeds 1..n, 8 by default)
+ * with its platform and stairs (babel_world.h, seeds 1..n, 8 by default),
+ * and the town with a walled yard about each spawn (modegames -y)
  * -- and each spawn on it, every floor within the shotgun's reach of the
  * spawn (each column, floors within 6 of the spawn's, as skill_ambush.c
  * looks): how many of its bearings meet a wall within that reach (bc_ambush_walls: a face 3 high over the ground
@@ -107,7 +108,7 @@ static bs_sim *flat_scene(int which)
 	s->have_tents = 1;
 	s->tent[0].x = 150.5f; s->tent[0].y = 256.5f; s->tent[0].z = 40.0f - 2.25f;
 	s->tent[1].x = 360.5f; s->tent[1].y = 256.5f; s->tent[1].z = 40.0f - 2.25f;
-	if (which == 1) as_compound(s, NULL, 40, 360, 256, 15, 2);
+	if (which == 1) as_compound(s, NULL, 40, 360, 256, 15, 2, -1);
 	if (which == 2) as_alley(s, NULL, 40, 360, 256, 80);
 	bs_start(s);
 	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
@@ -134,6 +135,12 @@ int main(int argc, char **argv)
 	bs_start(s);
 	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
 	ground("town", s);
+	s = bs_new(TW_G, 4);
+	tw_lay(s);
+	tw_yards(s);
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
+	ground("town yards", s);
 	for (k = 1; k <= n; k++) {
 		bw_stairs st;
 

@@ -31,6 +31,8 @@ pick every=1 sticky=0.2 noise=0
 		tree ctf_under_fire
 	option none ping_ahead suppress x7        # a team-mate called for covering fire on a place it sees from here: rounds at it a while, a third of a load kept -- ahead of a man in sight farther off than it would close to (shot at first if in reach)
 		do suppress ping 8 0.3
+	option none ambushing x6                  # waiting in ambush by their spawn: held there, above a man in sight (it fires when one comes within reach); a call to cover a place is answered from the spot (above)
+		tree ctf_ambush
 	option none enemy_visible x5              # somebody in sight
 		tree ctf_contact
 	option none ping_called destroy x3        # a team-mate asked for a structure of theirs taken down
@@ -78,12 +80,48 @@ pick every=20 sticky=1.5 noise=0.3
 
 # Its ROLE first, drawn by lot once for each bot and kept for good (the
 # scores are facts about the bot, its gun): about one rifle in four is a
-# sniper; everybody else plays the game by character, below.
+# sniper, about one shotgun in three an ambusher (two of the team at most
+# at a time); everybody else plays the game by character, below.
 tree ctf_role:
 pick roll=once
 	option marksman gun_is rifle x0.35        # a sniper: a rifle that goes up when it hears them
 		tree ctf_sniper
+	option none gun_is shotgun x0.6           # an ambusher: a shotgun that waits by their spawn among walls
+		tree ctf_ambusher
 	option none always                        # anybody else
+		tree ctf_duty
+
+# IN AMBUSH (a shotgun's role, below): on its spot by their spawn it waits,
+# its fire held, until a man comes within reach; it leaves after its
+# kills, when found, or out of patience (take_ambush). A call to cover a
+# place it sees is answered from the spot; one to take a structure down
+# takes it off the spot. Held there while it keeps its place among the
+# team's two.
+tree ctf_ambush:
+pick every=1 sticky=0.5 noise=0
+	option none ping_called destroy x3        # a structure of theirs to take down: it leaves the spot for that
+		do destroy ping
+	option none ping_ahead suppress x2        # covering fire on a place it sees, nobody of theirs close: from the spot
+		do suppress ping 8 0.3
+	option none slot ambush 2                 # its wait, and its place among the team's two
+		do take_ambush
+
+# AN AMBUSHER: a shotgun that waits by their spawn where the map has walls
+# about it (the score `ambush`: a spot free; none on open ground). Two of
+# the team at most (`slot ambush 2`); the others, and it with no spot,
+# play the game.
+tree ctf_ambusher:
+pick every=1 sticky=0.5 noise=0
+	option none ambush shotgun x10            # a spot free by their spawn
+		tree ctf_ambush_slot
+	option none always
+		tree ctf_duty
+
+tree ctf_ambush_slot:
+pick every=1 sticky=0.5 noise=0
+	option none slot ambush 2 x10             # one of the team's two: there, and wait
+		do take_ambush
+	option none always
 		tree ctf_duty
 
 # A sniper: it listens. It hears them: up to a perch, and it waits a

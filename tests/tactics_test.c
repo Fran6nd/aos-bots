@@ -810,7 +810,15 @@ static void test_roles(void)
 			bt_state_node(b->forest, b->bt, roll, &ns);
 			if (ns.child < 0) continue;                 /* not drawn in this life yet */
 			bt_forest_node(b->forest, ns.child, &opt);
-			now = !strcmp(opt.name, "gun_is");          /* 1: a camper */
+			{
+				/* 1: a camper (or a sniper: up a perch too) -- a role on a
+				 * rifle or an smg; a shotgun's (the ambusher's, gun_is
+				 * shotgun) is no camp */
+				int a, shotgun = 0;
+
+				for (a = 0; a < opt.args.count; a++) shotgun |= opt.args.text[a] && !strcmp(opt.args.text[a], "shotgun");
+				now = !strcmp(opt.name, "gun_is") && !shotgun;
+			}
 			if (role[i] >= 0 && role[i] != now) changed++;
 			role[i] = now;
 			roles_seen[i]++;

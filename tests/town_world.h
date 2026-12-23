@@ -4,14 +4,16 @@
  * to 371, and on them 11 x 13 walls 8 long, 4 over the ground (a man
  * standing does not see over one), about 13 apart, each laid along x or y
  * in turn; the bases 150 apart, at x 180 and 330 on row 256.
- * Nobody sees far, as on a real map. Used by tools/modegames.c (its games)
- * and tools/ambushscan.c (the shotgun's ambush there). */
+ * Nobody sees far, as on a real map. tw_yards adds a walled yard about each
+ * spawn, its gate toward the other base (ambush_scene.h): spawns among
+ * walls, where a shotgun may wait in ambush. Used by tools/modegames.c (its
+ * games; -y the yards) and tools/ambushscan.c (the shotgun's ambush). */
 #ifndef TOWN_WORLD_H
 #define TOWN_WORLD_H
 
 #include <math.h>
 
-#include "brain_sim.h"
+#include "ambush_scene.h"
 
 enum { TW_G = 50 };
 
@@ -38,6 +40,14 @@ static inline void tw_lay(bs_sim *s)
 	s->have_tents = 1;
 	s->tent[0].x = 180.5f; s->tent[0].y = 256.5f; s->tent[0].z = (float)tw_ground(180, 256) - 2.25f;
 	s->tent[1].x = 330.5f; s->tent[1].y = 256.5f; s->tent[1].z = (float)tw_ground(330, 256) - 2.25f;
+}
+
+/* a yard 31 across about each tent, a gate 5 wide toward the other base
+ * (after tw_lay) */
+static inline void tw_yards(bs_sim *s)
+{
+	as_compound(s, tw_ground, 0, 180, 256, 15, 2, 1);
+	as_compound(s, tw_ground, 0, 330, 256, 15, 2, -1);
 }
 
 #endif

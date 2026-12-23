@@ -27,6 +27,8 @@ pick every=1.5 sticky=0.3 noise=0.15
 		do obey
 	option none stranded x20                  # no way from here: hold and watch, shoot from there
 		tree default_stranded
+	option none ambushing x4                  # waiting in ambush by their spawn: held there, above a man in sight (it fires when one comes within reach)
+		tree default_ambush
 	option caution under_fire x1.5            # shot at: to cover, and fight from it
 		tree default_cover
 	option builder under_fire x0.8            # shot at, no cover in view: a wall where it stands, then down behind it
@@ -37,6 +39,8 @@ pick every=1.5 sticky=0.3 noise=0.15
 		do investigate
 	option flank flank_open x0.2              # round to the enemy's base, now and then
 		do flank
+	option none ambush shotgun x0.4           # a shotgun, where the map has walls about their spawn: wait there in ambush
+		tree default_ambusher
 	option none always x0.3                   # never stand without a reason
 		do seek
 	option none always x0.01                  # nothing else can be done: the net, chosen again with the rest at every choice
@@ -54,6 +58,24 @@ pick every=1 sticky=0.2 noise=0
 		do obey
 	option none always                        # about the map, where the team has not been lately
 		do roam
+
+# In ambush: on its spot by their spawn it waits, its fire held, until a
+# man comes within reach; it leaves after its kills, when found, or out of
+# patience (take_ambush). Held there while it keeps its place among the
+# team's two.
+tree default_ambush:
+pick every=1 sticky=0.5 noise=0
+	option none slot ambush 2                 # its wait, and its place among the team's two
+		do take_ambush
+
+# A shotgun's ambush: two of the team at most (`slot ambush 2`); the
+# others go on as before.
+tree default_ambusher:
+pick every=1.5 sticky=0.5 noise=0
+	option none slot ambush 2 x10             # one of the team's two: there, and wait
+		do take_ambush
+	option none always
+		do seek
 
 tree default_cover:
 seq

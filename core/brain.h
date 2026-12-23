@@ -797,6 +797,8 @@ int bc_ambush_pick(bc_bot *b, int claim);
 /* the reach that makes a spot close quarters: the shotgun's (the gun table) */
 float bc_ambush_reach(void);
 void bc_ambush_bot_gone(bc_bot *b);         /* died or left: its spot goes */
+/* on its spot (within a step of it), the wait on it under way */
+int bc_ambush_holding(const bc_bot *b);
 /* of `bearings` level bearings from a floor, how many meet a wall within
  * that reach (a face 3 high over the ground followed out; skill_ambush.c) */
 int bc_ambush_walls(const bc_map *m, int x, int y, int z, int bearings);
