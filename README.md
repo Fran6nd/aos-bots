@@ -5,6 +5,8 @@ the server image it is built into as the submodule `bot/`. It builds
 against LSd's sources and reads two of lsd-docker's scripts in its tests,
 both found beside it there (`../lsd`, `../catalog`); built elsewhere, name
 them: `make LSD=/path/to/lsd CATALOG=/path/to/catalog all tools test`.
+Commit messages carry no attribution trailers: `git config core.hooksPath
+githooks` once per checkout.
 
 Bots that live in the instance. A bot is a player slot of the server's
 with no connection behind it; what it does is decided by `botd`, a
