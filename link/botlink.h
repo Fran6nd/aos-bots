@@ -294,7 +294,7 @@ typedef struct bl_header {
 	uint32_t engine_beat;           /* goes up while the engine lives */
 	uint32_t engine_pid;            /* the engine's process id, or 0 */
 	uint32_t closing;               /* the server is going down: see below */
-	uint32_t pad_;
+	uint32_t resting;               /* nobody plays: the engine is to rest */
 } bl_header;
 
 typedef struct bl_file {
@@ -313,7 +313,12 @@ typedef struct bl_file {
  * server takes its bots out (BL_EV_UNBOT), sets `closing` and stops
  * beating; the engine, seeing either, writes no more intents and
  * exits. A server starting again makes the file anew (bl_create), with
- * `closing` 0, and the entrypoint starts an engine for it. */
+ * `closing` 0, and the entrypoint starts an engine for it.
+ *
+ * RESTING is the server's to say, and to take back: with nobody playing
+ * it holds its bots still and sets `resting`. The engine stays attached
+ * -- it beats, and takes the events, so its map is still the server's --
+ * but thinks nothing and writes no intent until the word is taken back. */
 
 /* ------------------------------------------------------------------ */
 /* THE CALLS (botlink.c). Each end makes its own half only.           */
@@ -347,6 +352,11 @@ uint32_t bl_pop(bl_ring *r, void *buf);
 /* The server, going down: marks the file closing. bl_closing: has it? */
 void bl_shutdown(bl_file *f);
 int bl_closing(const bl_file *f);
+
+/* The server, with nobody playing (on) or somebody again (off): see
+ * RESTING. bl_resting: is the engine to rest? */
+void bl_rest(bl_file *f, int on);
+int bl_resting(const bl_file *f);
 
 /* A beat: each end calls its own, often. bl_alive: has the other end's
  * moved since `*last` was last filled in? */

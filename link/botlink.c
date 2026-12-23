@@ -268,6 +268,16 @@ int bl_closing(const bl_file *f)
 	return atomic_load_explicit(U32(&f->header.closing), memory_order_acquire) != 0;
 }
 
+void bl_rest(bl_file *f, int on)
+{
+	atomic_store_explicit(U32(&f->header.resting), on ? 1u : 0u, memory_order_release);
+}
+
+int bl_resting(const bl_file *f)
+{
+	return atomic_load_explicit(U32(&f->header.resting), memory_order_acquire) != 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Beats                                                              */
 

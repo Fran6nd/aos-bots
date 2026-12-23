@@ -365,6 +365,34 @@ static void test_session(void)
 	 * the cost botd assumes (2 us an expansion) */
 	CHECK(atomic_load(&fake.plan_bound) == r.o.plan_ms * 500);
 
+	/* resting: botd stays, beats and takes the events, but thinks
+	 * nothing and writes no intent; awake, it thinks again, and the
+	 * first think is an ordinary one */
+	{
+		bl_rest(s.f, 1);
+		sleep_ms(100);
+		int th0 = atomic_load(&fake.thinks);
+		uint32_t beat0 = s.f->header.engine_beat;
+		pthread_mutex_lock(&mu);
+		int ev0 = fake.ev_n;
+		pthread_mutex_unlock(&mu);
+		s.f->intents[3].keys = 0;
+		push_ev(&s, BL_EV_UNBOT, 9, NULL, 0);
+		sleep_ms(400);
+		CHECK(atomic_load(&fake.thinks) == th0);
+		CHECK(s.f->intents[3].keys == 0);
+		CHECK(s.f->header.engine_beat != beat0 && !atomic_load(&r.done));
+		pthread_mutex_lock(&mu);
+		CHECK(fake.ev_n == ev0 + 1);
+		pthread_mutex_unlock(&mu);
+		bl_rest(s.f, 0);
+		sleep_ms(200);
+		CHECK(atomic_load(&fake.thinks) > th0 + 5);
+		float dt1 = atomic_load(&fake.last_dt);
+		CHECK(dt1 > 0.012f && dt1 < 0.03f);
+		CHECK(s.f->intents[3].keys >= 1);
+	}
+
 	/* closing: botd exits 0, clears its pid, thinks no more */
 	bl_shutdown(s.f);
 	CHECK(runner_wait(&r, 1000));

@@ -735,7 +735,7 @@ static int run_session(session *s)
 	uint32_t beat_seen = f->header.server_beat;
 	double t = now_s(), last_beat_move = t, last_stat = t, last_health = t, last_think = t;
 	double deadline = t;
-	int bots_was = 0;
+	int bots_was = 0, resting = 0;
 	say("attached to %s (server beat %u)", o->file, (unsigned)beat_seen);
 
 	for (;;) {
@@ -769,7 +769,16 @@ static int run_session(session *s)
 		}
 		if (bl_closing(f)) { why = END_CLOSED; break; }   /* write no intent once told */
 
-		if (bl_world_read(f, &s->world, 8)) {
+		/* RESTING (botlink.h): the events above were taken, nothing is
+		 * thought and no intent written; the rest is no time the bots
+		 * lived, so the think after it is an ordinary one */
+		if (bl_resting(f) != resting) {
+			resting = !resting;
+			say(resting ? "resting: the server says nobody plays" : "awake: somebody plays again");
+		}
+		if (resting) {
+			last_think = start;
+		} else if (bl_world_read(f, &s->world, 8)) {
 			float dt = (float)(start - last_think);
 			if (dt > 0.25f) dt = 0.25f;
 			last_think = start;
