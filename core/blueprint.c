@@ -140,6 +140,7 @@ int bc_blueprint_put(bc_blueprints *t, const char *name, const bc_bp_cell *src, 
 	for (k = 0; k < n; k++) {
 		cells[k].x = src[k].x; cells[k].y = src[k].y; cells[k].z = src[k].z;
 		cells[k].rgb = src[k].rgb;
+		cells[k].floor = src[k].floor;
 	}
 	return install(t, b, name, cells, n, h, err, err_size);
 }

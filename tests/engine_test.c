@@ -136,7 +136,7 @@ static void leaf_of(bs_sim *s, int pid, char *out, size_t n)
 static void test_vocab_and_trees(void)
 {
 	bs_sim *s = bs_new(G, 4);
-	static char dump[32768], text[32768], err[200];
+	static char dump[65536], text[32768], err[200];
 	bt_vocab *v = bt_vocab_new();
 	bt_forest *f;
 	size_t n = bc_vocab_dump(dump, sizeof dump), len = 0;

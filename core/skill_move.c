@@ -146,6 +146,18 @@ static void no_way_counted(bc_bot *b)
 	}
 }
 
+void bc_move_still_stranded(bc_bot *b)
+{
+	if (b->mv.stranded_until < b->e->now + 2.0)
+		b->mv.stranded_until = b->e->now + 2.0;
+}
+
+void bc_move_unshut(bc_bot *b)
+{
+	b->mv.noway = 0;
+	b->mv.shut_until = 0.0;
+}
+
 int bc_move_to(bc_bot *b, bl_vec3 pos, float radius)
 {
 	return move_to(b, pos, radius, 0, 0);

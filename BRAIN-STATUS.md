@@ -707,6 +707,19 @@ kept: test_night_lamp_kept).
 
 ## (e) The vocabulary added (all neutral; vocab.h has every word)
 
+- 2026-12-26 (a walkway lands, the owner: "building bridges in straight
+  line from cliff to babel, but sometimes off the platform"): they were
+  `build_perch enemy_base` in `babel_stranded`, level and along one axis
+  toward a base BEYOND the platform, so past its side or under it. New word
+  `bridge_to <place>` (skill_build.c): the walkway laid out whole to a side
+  of the floor under the place, the team's blueprint `<place>.way`, then
+  walked over; babel's stranded use it, to `@platform_edge`. bridge_test.
+  32 mixed games each, before -> after: with a cliff a side (babelgames
+  -C), men on the platform straight from it 0 of 1443 lives -> 93 of 1559,
+  blocks in the air 4725 -> 1891, captures 224 -> 238; the plain hills,
+  captures 242 -> 243, blocks off every blueprint 3159 -> 1042, but
+  man-seconds stranded 9504 -> 13358 (not looked into). Not done: it tries
+  straight and L-shaped ways only, 96 columns at most.
 - 2026-12-23 (babel's assault, the owner: "a majority of bots tries to
   destroy the enemy tower from the ground if no tower ... if our tower is
   destroyed and ennemi keeps capturing / controls the platform for too

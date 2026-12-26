@@ -59,8 +59,8 @@ typedef struct bc_blueprints {
 /* "x y z; x y z floor; ..." for `name`; an empty text forgets it. 1, or 0
  * with the fault in err (the blueprint as it was). */
 int bc_blueprint_set(bc_blueprints *t, const char *name, const char *text, char *err, size_t err_size);
-/* the same from cells (x, y, z, rgb; the rest is the blueprint's own), as
- * a leader's order makes one; the same cells again change nothing */
+/* the same from cells (x, y, z, rgb, floor; the rest is the blueprint's
+ * own), as a leader's order makes one; the same cells again change nothing */
 int bc_blueprint_put(bc_blueprints *t, const char *name, const bc_bp_cell *cells, int n, char *err, size_t err_size);
 /* by its exact name (team scope is the caller's: name@team, then name) */
 bc_blueprint *bc_blueprint_get(bc_blueprints *t, const char *name);

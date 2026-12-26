@@ -255,7 +255,7 @@ typedef struct bc_splace {
 } bc_splace;
 
 /* a claim's name (bc_claim, a bot's slot): a part's name is made to fit it */
-enum { BC_CLAIM_NAME = 32 };
+enum { BC_CLAIM_NAME = 40 };        /* a blueprint's name (BC_BLUEPRINT_NAME), "#", any int: 36 */
 
 typedef struct bc_bot {
 	struct bc_engine *e;
@@ -323,7 +323,9 @@ typedef struct bc_bot {
 	         bc_nav_node from; bc_nav_node cut[2];
 	         /* stands it found no way to, lately: skipped by the next
 	          * stand search (edit_stand), for another */
-	         bc_nav_node nostand[4]; double nostand_until[4]; uint8_t nostand_k, pad2_[7]; } bld;    /* build_at, dig_at, build_perch, dig_weakest, fell (skill_build.c) */
+	         bc_nav_node nostand[4]; double nostand_until[4]; uint8_t nostand_k, pad2_[7];
+	         double way_at;         /* bridge_to: no walkway looked for before this */
+	         } bld;    /* build_at, dig_at, build_perch, bridge_to, dig_weakest, fell (skill_build.c) */
 	/* destroy: the structure it takes down (the other team's blocks, joined
 	 * face to face, at most BC_DESTROY_MOST), found from the place `at`,
 	 * and whether it is at it; kept when it is stopped (n 0: none) */
@@ -670,6 +672,11 @@ int bc_move_onto(bc_bot *b, bl_vec3 pos);
  * stranded, to its tree as to the mover. */
 int bc_move_out(bc_bot *b, bl_vec3 pos, float radius);
 int bc_move_getting_out(const bc_bot *b);
+/* On a way out of its own laying (`bridge_to`): still stranded, to its
+ * tree, while it goes on; and shut in no more -- it has somewhere to go,
+ * and the searches that found no way were made before it. */
+void bc_move_still_stranded(bc_bot *b);
+void bc_move_unshut(bc_bot *b);
 void bc_move_stop(bc_bot *b);
 /* PLAN: every bot waiting for a route, longest first. */
 void bc_movers_plan(bc_engine *e);

@@ -19,6 +19,8 @@
  *                       (and digging, where the way needs it). SUCCESS
  *                       standing there; FAILURE no such place, edits not
  *                       allowed, no way (the route's own failure).
+ *  - bridge_to <place>  from a height with no way on, a walkway that lands
+ *                       on the floor under the place (further down).
  *  - dig_at <place>     the voxel at the place (the block, not a floor:
  *                       a script names a block "x y z") is taken away:
  *                       near enough to reach it (4 of the eye; the
@@ -2483,6 +2485,53 @@ static void top_add(stair_top *t, int *n, int x, int y, int z, int d, float ax, 
 	(*n)++;
 }
 
+/* THE SIDES OF A FLOOR: the floor at (hx, hy, tz) walked over from there
+ * (side by side, the same level, STAIR_REACH far at most); beside each of
+ * its places, open air: a step there, at the floor's level, into tops --
+ * or, where the team may not build that (a zone on its layer), one a voxel
+ * under it, the step up onto it, into rtops. Each with how far from the
+ * first place its floor voxel is, then how far from (ax, ay) (top_add);
+ * STAIR_SIDES of each at most. */
+enum { SIDES_W = 2 * STAIR_REACH + 1, STAIR_SIDES = SIDES_W * SIDES_W * 4 };
+
+static void floor_sides(const bc_engine *e, int team, int hx, int hy, int tz, float ax, float ay,
+                        stair_top *tops, int *ntops, stair_top *rtops, int *nr)
+{
+	static const int S[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	const bc_map *m = e->map;
+	uint8_t *seen = calloc((size_t)SIDES_W * SIDES_W, 1);
+	stair_top *q = malloc((size_t)SIDES_W * SIDES_W * sizeof *q);
+	int head = 0, nq = 0, s;
+
+	if (seen && q) {
+		q[nq].x = (int16_t)hx; q[nq].y = (int16_t)hy; q[nq].z = (int16_t)tz; q[nq].d = 0; nq++;
+		seen[STAIR_REACH * SIDES_W + STAIR_REACH] = 1;
+	}
+	while (head < nq) {
+		stair_top f = q[head++];
+
+		for (s = 0; s < 4; s++) {
+			int nx = f.x + S[s][0], ny = f.y + S[s][1], wx = nx - hx + STAIR_REACH, wy = ny - hy + STAIR_REACH;
+
+			if (wx < 0 || wy < 0 || wx >= SIDES_W || wy >= SIDES_W || !bc_map_in(nx, ny, tz))
+				continue;
+			if (floor_at(m, nx, ny, tz)) {
+				if (!seen[wy * SIDES_W + wx]) {
+					seen[wy * SIDES_W + wx] = 1;
+					q[nq].x = (int16_t)nx; q[nq].y = (int16_t)ny; q[nq].z = (int16_t)tz; q[nq].d = f.d + 1;
+					nq++;
+				}
+			} else if (top_room(e, team, nx, ny, tz)) {
+				top_add(tops, ntops, nx, ny, tz, f.d, ax, ay);
+			} else if (air_at(m, nx, ny, tz) && top_room(e, team, nx, ny, tz + 1)) {
+				top_add(rtops, nr, nx, ny, tz + 1, f.d, ax, ay);
+			}
+		}
+	}
+	free(seen);
+	free(q);
+}
+
 /* The stair from him -- at (ax, ay), on the floor az -- to the spot (hx,
  * hy, hz), whose side (fx, fy) (a unit step from it) is the one toward
  * him: its cells, bottom first, into out; how many (0: none can be laid).
@@ -2503,17 +2552,14 @@ static int stair_to(const bc_engine *e, int team, int hx, int hy, int hz, int fx
                     bc_bp_cell *out, int max, int *reach, bc_nav_node *joined)
 {
 	static const int S[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-	enum { W = 2 * STAIR_REACH + 1 };
 	const bc_map *m = e->map;
-	uint8_t *seen = calloc((size_t)W * W, 1);
-	stair_top *q = malloc((size_t)W * W * sizeof *q);
-	stair_top *tops = malloc((size_t)W * W * 4 * sizeof *tops), *rtops = malloc((size_t)W * W * 4 * sizeof *rtops);
+	stair_top *tops = malloc(STAIR_SIDES * sizeof *tops), *rtops = malloc(STAIR_SIDES * sizeof *rtops);
 	bc_bp_cell *run = malloc((size_t)max * sizeof *run);
-	int head = 0, nq = 0, ntops = 0, nr = 0, n = 0, s, tz = hz;
+	int ntops = 0, nr = 0, n = 0, s, tz = hz;
 
 	*reach = 0;
 	joined->x = (int16_t)hx; joined->y = (int16_t)hy; joined->z = (int16_t)hz;
-	if (!seen || !q || !tops || !rtops || !run)
+	if (!tops || !rtops || !run)
 		goto done;
 	/* 1. beside the spot */
 	for (s = 0; s < 4; s++)
@@ -2522,36 +2568,12 @@ static int stair_to(const bc_engine *e, int team, int hx, int hy, int hz, int fx
 	qsort(tops, (size_t)ntops, sizeof *tops, top_order);
 	if ((n = stair_from(e, team, tops, ntops, ax, ay, az, out, run, max)) > 0)
 		goto done;
-	/* the floor over the spot, walked over from it (side by side, the
-	 * same level); beside each of its places, open air: a top step there
-	 * (2), else one a voxel under it (3) -- each with the floor voxel it
-	 * meets, kept in its d's place below as the BFS's own order */
+	/* the floor over the spot: beside each of its places, open air: a top
+	 * step there (2), else one a voxel under it (3) */
 	ntops = 0;
 	while (tz > 0 && bc_map_solid(m, hx, hy, tz - 1))
 		tz--;
-	q[nq].x = (int16_t)hx; q[nq].y = (int16_t)hy; q[nq].z = (int16_t)tz; q[nq].d = 0; nq++;
-	seen[STAIR_REACH * W + STAIR_REACH] = 1;
-	while (head < nq) {
-		stair_top f = q[head++];
-
-		for (s = 0; s < 4; s++) {
-			int nx = f.x + S[s][0], ny = f.y + S[s][1], wx = nx - hx + STAIR_REACH, wy = ny - hy + STAIR_REACH;
-
-			if (wx < 0 || wy < 0 || wx >= W || wy >= W || !bc_map_in(nx, ny, tz))
-				continue;
-			if (floor_at(m, nx, ny, tz)) {
-				if (!seen[wy * W + wx]) {
-					seen[wy * W + wx] = 1;
-					q[nq].x = (int16_t)nx; q[nq].y = (int16_t)ny; q[nq].z = (int16_t)tz; q[nq].d = f.d + 1;
-					nq++;
-				}
-			} else if (top_room(e, team, nx, ny, tz)) {
-				top_add(tops, &ntops, nx, ny, tz, f.d, ax, ay);
-			} else if (air_at(m, nx, ny, tz) && top_room(e, team, nx, ny, tz + 1)) {
-				top_add(rtops, &nr, nx, ny, tz + 1, f.d, ax, ay);
-			}
-		}
-	}
+	floor_sides(e, team, hx, hy, tz, ax, ay, tops, &ntops, rtops, &nr);
 	qsort(tops, (size_t)ntops, sizeof *tops, top_order);
 	qsort(rtops, (size_t)nr, sizeof *rtops, top_order);
 	if ((n = stair_from(e, team, tops, ntops, ax, ay, az, out, run, max)) <= 0) {
@@ -2569,8 +2591,6 @@ static int stair_to(const bc_engine *e, int team, int hx, int hy, int hz, int fx
 			}
 	}
 done:
-	free(seen);
-	free(q);
 	free(tops);
 	free(rtops);
 	free(run);
@@ -2914,4 +2934,323 @@ bt_status bc_do_build_perch(void *bot, const bt_args *a, float dt)
 		return BT_FAILURE;
 	}
 	return BT_RUNNING;
+}
+
+/* --- bridge_to <place> -----------------------------------------------------
+ *
+ * A bot up on a height with no way down or on (a cliff, a slab: `stranded`)
+ * and a floor to go to in the air near it (babel's platform): a WALKWAY
+ * from the height that LANDS on that floor. build_perch's runs on along
+ * one axis, level, whatever lies there: aimed at a base beyond the
+ * platform it went by beside it, or under it (babel, a cliff 35 off: 153
+ * blocks past the platform's side to x 254, 231 ended in the air under its
+ * edge, eight men on the cliff to the game's end). So the walkway is LAID
+ * OUT WHOLE before its first block, as a stair is:
+ *   - from the floors the bot can walk to where it is (flooded, a step up
+ *     or down at a time; WAY_FLOORS of them and it is on the land, on no
+ *     height: a walkway from there is a stair of a hundred blocks, the
+ *     team's to lay, not one man's), and to a side of the floor
+ *     under the place (floor_sides: at its level, or, where a zone forbids
+ *     that, a voxel under it, the step up onto it), the pair with the
+ *     fewest blocks between;
+ *   - along one axis, then the other, a column at a time, each step a floor
+ *     with room over it to walk; level, but for as many steps up as the
+ *     floor is higher, a voxel each, at its end or at its start (a floor
+ *     lower, by a safe drop at most, is dropped onto from its end: a stair
+ *     down cannot be put from over it, no face to put it against is seen;
+ *     and where nothing may be put beside that floor, one column short of
+ *     it, a hop): the first of these shapes with nothing in its way, nowhere the team
+ *     may not build, in no part of its structures nor in the room they are
+ *     climbed through; WAY_MOST columns at most;
+ *   - what rests on what first: a step up goes on the voxel under it, as a
+ *     stair's on its riser.
+ * It is the team's blueprint "<place>.way", built as any (build_part), so
+ * whoever is up there goes on with it when its builder falls. One at a
+ * time to a place: another is laid only when nobody is at the last.
+ * Once there is a way on foot (its walkway whole, or a team-mate's) it GOES
+ * OVER: the men left behind were sent by their tree to three places with no
+ * way from up there and were stranded again, the walkway beside them (babel,
+ * a cliff in the tower area: one of eight crossed).
+ * SUCCESS on the floor; RUNNING while it builds or goes; FAILURE no such
+ * place, no block, no walkway can be laid, another is at the one there is
+ * (its next step is one man's to put), or it stands on that floor
+ * already: stranded there, no walkway to it is the way out. */
+enum { WAY_FLOORS = 8192, WAY_MOST = 96, WAY_PAIRS = 64 };
+enum { WAY_WALKED = 3 };        /* bld.started: on its way over (build_part has 1 and 2) */
+static const double WAY_AGAIN = 5.0;     /* none could be laid: not looked at again before */
+static const double WAY_FAILED = 45.0;   /* the way on foot not walked, or the walkway laid not built: no other before */
+
+typedef struct { bc_nav_node a, b; int cost; } way_pair;      /* cost: its blocks, columns and risers */
+
+static int way_order(const void *p, const void *q)
+{
+	const way_pair *a = p, *b = q;
+
+	if (a->cost != b->cost) return (a->cost > b->cost) - (a->cost < b->cost);
+	if (a->a.x != b->a.x) return a->a.x - b->a.x;       /* (the same on every machine) */
+	if (a->a.y != b->a.y) return a->a.y - b->a.y;
+	return a->a.z - b->a.z;
+}
+
+/* the floors gone to on foot from `at`, nearest first, into out: how many;
+ * *there when the floor (hx, hy, hz) is one of them. A step up or down at a
+ * time, a safe drop, a hop over one column; or, level_only, over the floors
+ * level with it and side by side. None of them a voxel of `off`, if given. */
+static int floors_walked(const bc_map *m, bc_nav_node at, int hx, int hy, int hz, int level_only, const bc_blueprint *off,
+                         bc_nav_node *out, int max, int *there)
+{
+	static const int S[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	enum { HASH = 4 * WAY_FLOORS };
+	int16_t *slot = malloc(HASH * sizeof *slot);
+	int head = 0, n = 0, k;
+
+	*there = 0;
+	if (!slot)
+		return 0;
+	for (k = 0; k < HASH; k++) slot[k] = -1;
+	for (out[n++] = at; head < n; head++) {
+		bc_nav_node f = out[head];
+		int s;
+
+		*there |= f.x == hx && f.y == hy && f.z == hz;
+		for (s = 0; s < 4; s++) {
+			int far, open = 1;
+
+			for (far = 1; far <= (level_only ? 1 : 2) && open; far++) {
+				int x = f.x + S[s][0] * far, y = f.y + S[s][1] * far, z, lo = f.z - (far == 1 && !level_only);
+				int hi = level_only ? f.z : f.z + BC_NAV_DZ_MAX;
+
+				open = bc_map_in(x, y, f.z) && air_at(m, x, y, f.z) && air_at(m, x, y, f.z - 1) &&
+				       air_at(m, x, y, f.z - 2) && air_at(m, x, y, f.z - 3);
+				/* the first floor from a step up down to a safe drop */
+				for (z = lo; z <= hi && !floor_at(m, x, y, z); z++)
+					if (z >= f.z && bc_map_in(x, y, z) && bc_map_solid(m, x, y, z)) z = hi;
+				if (z <= hi && n < max) {
+					uint32_t h = ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) % HASH;
+
+					for (k = 0; off && k < off->n && (off->cells[k].x != x || off->cells[k].y != y || off->cells[k].z != z); k++) ;
+					if (off && k < off->n)
+						continue;
+					while (slot[h] >= 0 && (out[slot[h]].x != x || out[slot[h]].y != y || out[slot[h]].z != z))
+						h = (h + 1) % HASH;
+					if (slot[h] < 0) {
+						slot[h] = (int16_t)n;
+						out[n].x = (int16_t)x; out[n].y = (int16_t)y; out[n].z = (int16_t)z;
+						n++;
+					}
+				}
+			}
+		}
+	}
+	free(slot);
+	return n;
+}
+
+/* one voxel of a walkway: where the team may build, in none of its
+ * structures nor over one */
+static int way_cell(const bc_bot *b, bc_bp_cell *c, int *n, int x, int y, int z, int floor)
+{
+	bc_engine *e = b->e;
+	int team = bc_me(b)->team, k;
+	const bc_nav_protect *parts = bc_parts_for(e, team);
+
+	if (!bc_map_in(x, y, z) || z >= BC_MAP_GROUND_Z)
+		return 0;
+	for (k = 1; floor && k <= 3; k++)
+		if (!air_at(e->map, x, y, z - k))
+			return 0;
+	if (bc_map_solid(e->map, x, y, z))
+		return 1;                       /* there already */
+	if (zoned(b, x, y, z, 0) || (parts && bc_nav_protect_has(parts, x, y, z)) || in_climb_room(e, team, x, y, z))
+		return 0;
+	link_cell(&c[*n], x, y, z);
+	c[(*n)++].floor = (uint8_t)floor;
+	return 1;
+}
+
+/* the walkway from the floor a to the step `to` beside a floor at hz, in the
+ * shape `how` (bit 0: along y first; bit 1: its rise at the start): its
+ * cells, or 0 */
+static int way_laid(const bc_bot *b, bc_nav_node a, bc_nav_node to, int hz, int how, bc_bp_cell *out)
+{
+	int dx = abs(to.x - a.x), dy = abs(to.y - a.y), sx = to.x > a.x ? 1 : -1, sy = to.y > a.y ? 1 : -1;
+	int len = dx + dy, rise = to.z < a.z ? a.z - to.z : 0, n = 0, k, x = a.x, y = a.y, z = a.z;
+
+	if (len == 0 || rise > len || hz - a.z > BC_NAV_DZ_MAX)
+		return 0;
+	for (k = 0; k < len; k++) {
+		int px = x, py = y, n0 = n, up = how & 2 ? k < rise : k >= len - rise;
+
+		if (how & 1 ? k < dy : k >= dx) y += sy;
+		else x += sx;
+		if (up && !way_cell(b, out, &n, x, y, z--, 0))
+			return 0;                   /* its riser, level with the last */
+		if (!way_cell(b, out, &n, x, y, z, 1)) {
+			n = n0;
+			/* nothing may be put beside it: hopped over */
+			return k == len - 1 && !up && floor_at(b->e->map, x + (x - px), y + (y - py), hz) ? n : 0;
+		}
+	}
+	return n;
+}
+
+/* somebody of its team is at a part of bp */
+static int way_worked(const bc_bot *b, const bc_blueprint *bp)
+{
+	const bc_engine *e = b->e;
+	int i;
+
+	for (i = 0; i < e->max_bots; i++) {
+		const bc_bot *o = &e->bots[i];
+
+		if (o->used && o != b && e->w.players[o->pid].team == e->w.players[b->pid].team && held_part(o, bp) >= 0)
+			return 1;
+	}
+	return 0;
+}
+
+/* a walkway for b, standing at `at`, to the floor (hx, hy, hz), posted as
+ * `name`: 1; -1 when there is a way there on foot already; 0 none, or it
+ * stands on that floor */
+static int way_lay(bc_bot *b, bc_nav_node at, int hx, int hy, int hz, const char *name)
+{
+	bc_engine *e = b->e;
+	const bl_player *me = bc_me(b);
+	bc_nav_node *walked = malloc(WAY_FLOORS * sizeof *walked);
+	stair_top *tops = malloc(STAIR_SIDES * sizeof *tops), *rtops = malloc(STAIR_SIDES * sizeof *rtops);
+	way_pair *pair = malloc(WAY_FLOORS * sizeof *pair);
+	bc_bp_cell *cells = malloc(2 * WAY_MOST * sizeof *cells);
+	int n, ntops = 0, nr = 0, npair = 0, there = 0, i, k, how, got = 0;
+	char err[96];
+
+	if (!walked || !tops || !rtops || !pair || !cells)
+		goto done;
+	/* on that very floor (its walkway is no part of it) */
+	if (at.z == hz) {
+		floors_walked(e->map, at, hx, hy, hz, 1, bc_blueprint_get(e->blueprints, name), walked, WAY_FLOORS, &there);
+		if (there)
+			goto done;
+	}
+	n = floors_walked(e->map, at, hx, hy, hz, 0, NULL, walked, WAY_FLOORS, &there);
+	if (there) {
+		got = -1;
+		goto done;
+	}
+	if (n == WAY_FLOORS)
+		goto done;              /* the land */
+	/* the last one laid there is not this one's to keep clear of */
+	bc_blueprint_set(e->blueprints, name, "", err, sizeof err);
+	floor_sides(e, me->team, hx, hy, hz, me->pos.x, me->pos.y, tops, &ntops, rtops, &nr);
+	/* of each floor it can walk to, the side nearest it that is far enough
+	 * for the rise */
+	for (i = 0; i < n; i++) {
+		way_pair p;
+
+		p.a = walked[i];
+		p.cost = 1 << 30;
+		for (k = 0; k < ntops + nr; k++) {
+			const stair_top *t = k < ntops ? &tops[k] : &rtops[k - ntops];
+			int len = abs(t->x - p.a.x) + abs(t->y - p.a.y), rise = p.a.z > t->z ? p.a.z - t->z : 0;
+
+			if (len >= 1 && len <= WAY_MOST && len >= rise && len + rise < p.cost) {
+				p.cost = len + rise;
+				p.b.x = t->x; p.b.y = t->y; p.b.z = t->z;
+			}
+		}
+		if (p.cost < 1 << 30)
+			pair[npair++] = p;
+	}
+	qsort(pair, (size_t)npair, sizeof *pair, way_order);
+	for (i = 0; i < npair && i < WAY_PAIRS && got <= 0; i++)
+		for (how = 0; how < 4 && got <= 0; how++) {
+			/* its longer way first */
+			int turn = how ^ (abs(pair[i].b.y - pair[i].a.y) > abs(pair[i].b.x - pair[i].a.x));
+
+			if ((got = way_laid(b, pair[i].a, pair[i].b, hz, turn, cells)) > 0) {
+				if (!bc_blueprint_put(e->blueprints, name, cells, got, err, sizeof err)) {
+					bc_engine_log(e, 1, "bot #%d: %s: %s", b->pid, name, err);
+					got = 0;
+					goto done;
+				}
+				bc_engine_log(e, 1, "bot #%d: %s: a walkway of %d from %d %d %d to %d %d %d", b->pid, name, got,
+				              pair[i].a.x, pair[i].a.y, pair[i].a.z, pair[i].b.x, pair[i].b.y, pair[i].b.z);
+			}
+		}
+	got = got > 0;
+done:
+	free(walked);
+	free(tops);
+	free(rtops);
+	free(pair);
+	free(cells);
+	return got;
+}
+
+bt_status bc_do_bridge_to(void *bot, const bt_args *a, float dt)
+{
+	bc_bot *b = bot;
+	bc_engine *e = b->e;
+	const char *place = a->count > 0 ? a->text[0] : "";
+	char wname[BC_BLUEPRINT_NAME], full[BC_BLUEPRINT_NAME + 4];
+	bc_blueprint *way;
+	bc_nav_node at;
+	bc_body body;
+	bl_vec3 p;
+	bt_args sub;
+	int team = bc_me(b)->team, x, y, z, i, laid;
+
+	if (!bc_place_of(b, place, &p) || !e->have_map || !e->blueprints || bc_me(b)->blocks == 0 || !floor_under(e->map, p, &x, &y, &z))
+		return BT_FAILURE;
+	if (snprintf(wname, sizeof wname, "%s.way", place + (place[0] == '@')) >= (int)sizeof wname - 2)
+		return BT_FAILURE;
+	sub = *a;
+	sub.text[0] = wname;
+	if ((way = bc_blueprint_for(b, wname)) != NULL) {
+		for (i = 0; i < way->n && bc_map_solid(e->map, way->cells[i].x, way->cells[i].y, way->cells[i].z); i++) ;
+		if (i < way->n && b->bld.started != WAY_WALKED) {
+			/* (its next step is where it goes, however many places it was
+			 * found no way to before; a part it cannot get to is marked) */
+			bc_move_unshut(b);
+			if (bc_do_build_part(bot, &sub, dt) == BT_RUNNING) {
+				bc_move_still_stranded(b);
+				return BT_RUNNING;
+			}
+			if (way_worked(b, way))
+				return BT_FAILURE;
+		} else if (b->bld.started == 1 || b->bld.started == 2) {
+			b->bld.way_at = 0.0;    /* it has just put the last of it: over it, now */
+		}
+	}
+	if (b->bld.started == WAY_WALKED) {
+		int st = bc_move_to(b, p, 3.0f);
+
+		bc_fire_at_will(b);
+		if (st != BC_MV_ARRIVED && st != BC_MV_FAILED) {
+			bc_move_still_stranded(b);
+			return BT_RUNNING;
+		}
+		b->bld.started = 0;
+		if (st == BC_MV_ARRIVED)
+			return BT_SUCCESS;
+		b->bld.way_at = e->now + WAY_FAILED;
+		return BT_FAILURE;
+	}
+	if (e->now < b->bld.way_at)
+		return BT_FAILURE;
+	bc_body_of(bc_me(b), &body);
+	if (!bc_nav_node_of_body(e->map, &body, &at))
+		return BT_RUNNING;      /* in the air: where it lands decides */
+	if (team == 1 || team == 2)
+		snprintf(full, sizeof full, "%s@%d", wname, team);
+	else
+		snprintf(full, sizeof full, "%s", wname);
+	b->bld.started = 0;
+	laid = way_lay(b, at, x, y, z, full);
+	if (laid < 0) {
+		b->bld.started = WAY_WALKED;
+		bc_move_unshut(b);
+		return BT_RUNNING;
+	}
+	b->bld.way_at = e->now + (laid ? WAY_FAILED : WAY_AGAIN);
+	return laid ? hold_block(b, BT_RUNNING) : BT_FAILURE;
 }

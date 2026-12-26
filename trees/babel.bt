@@ -382,6 +382,14 @@ select
 	do advance_by_cover far_shooter 12
 	do go_to far_shooter 4
 
+# Up where there is no way on: a cliff, a slab. From there the way is to the
+# platform: a walkway that LANDS on it (`bridge_to`: laid out whole, built
+# by whoever is up there, one man at its end), and over it into the game.
+# Never one toward their base (`build_perch`, the other modes' vantage): it
+# ran along its own row past the platform's side, or under it (the owner:
+# "building bridges in straight line from cliff to babel, but sometimes off
+# the platform"). Another at the walkway's end, or none to be laid: it
+# watches from its height meanwhile, by its gun and character.
 tree babel_stranded:
 select
 	seq
@@ -390,19 +398,12 @@ select
 	seq
 		if under_fire
 		do crouch 3
+	do bridge_to @platform_edge
 	pick every=30 sticky=0.5 noise=0
-		option marksman gun_is rifle smg      # its height a vantage: a walkway toward their base, and camp there
-			select
-				seq
-					do build_perch enemy_base
-					do camp 60
-				do hold self 10
+		option marksman gun_is rifle smg      # its height a vantage: camp there
+			do camp 20
 		option aggression gun_is rifle smg x0.8   # the same: never a shotgun, no camper at range (the owner)
-			select
-				seq
-					do build_perch enemy_base
-					do camp 60
-				do hold self 10
+			do camp 20
 		option caution gun_is rifle smg x0.6  # the careful stay where they are and watch
 			do hold self 10
 		option none gun_is shotgun            # a shotgun, whatever its character: down and on, by the edits a man may make

@@ -1,7 +1,7 @@
 /* babelgames.c -- many games of babel on the simulated server, as a table
  *
  *   babelgames [-n games] [-s first seed] [-t seconds] [-b bots a team]
- *              [-g guns] [-k kind] [-u] [-m map.vxl] [-c secs] [-v] [-w word]
+ *              [-g guns] [-k kind] [-u] [-C] [-m map.vxl] [-c secs] [-v] [-w word]
  *
  *     -n 16    games, each with its own bots (seed, seed + 1, ...)
  *     -s 11    the first game's seed
@@ -11,6 +11,10 @@
  *              of a team, two rifles, two SMGs and a shotgun)
  *     -k straight  the kind of the stairs (babel_stairs): straight, or
  *              corridor (walled on both sides)
+ *     -C       a sheer cliff on each side, 24 to 56 columns from the platform,
+ *              its top 2 to 14 down, on rows beside the platform's (drawn from the seed, the sides mirrored),
+ *              and five of each team spawn on it: whether they get to the
+ *              platform from up there (the line `cliff`)
  *     -u       each team's first stair is UP when the game starts; without
  *              it they build from nothing
  *     -m FILE  a real map (.vxl); without it the tests' generated hills
@@ -37,6 +41,10 @@
  *             end (a share of it); and how many had one whole to its every
  *             voxel (a corridor's walls too: steps up to the platform with
  *             walls unfinished behind them count in the first, not here);
+ *   cliff     (-C) lives begun up on the cliff, how many of those men stood on
+ *             the platform without having gone down to the land first, how
+ *             many went down, and the blocks laid in the air off every
+ *             stair's blueprint (walkways: bridge_to's, a perch's, a route's);
  *   play      captures (and by team), kills, the intel picked up, a team's
  *             first man on the platform;
  *   cuts      stairs cut -- 5 steps or more of a team's gone at once --, by
@@ -143,6 +151,10 @@ static int team_n, all_n, whole_n, up_n, pick_n, caps, caps_by[2], kills, kills_
 static double whole_s[GAMES * 2], all_s[GAMES * 2], share, up_s, stale_s[GAMES], longest, life_s, cap_g[GAMES], alive_s, unfinished_s;
 static char longest_why[160];
 static int corridor;                        /* -k corridor */
+/* -C: the cliff (team 1's: x0, y0, its top z; team 2's mirrored) */
+enum { CLIFF_W = 16, CLIFF_MEN = 5 };
+static int cliffs, cliff_at[3], cliff_lives, cliff_over, cliff_down, cliff_air;
+static struct { uint32_t life; int done; } cliff_man[MEN];
 static double high_s, plat_s, lived_s;
 
 /* WHO TOOK A VOXEL, and with what */
@@ -160,6 +172,67 @@ static double so_secs;                      /* shoot_out: man-seconds running it
 static double strand_s[3];                  /* stranded: man-seconds by gun (`stranded`, and on a way out) */
 static int off_blocks[3], out_blocks[3];    /* blocks put off every blueprint, by gun; of them on a way out (get_out) */
 
+static float cliff_x(int team, int in) { return team == 1 ? (float)(cliff_at[0] + in) + 0.5f : 511.5f - (float)(cliff_at[0] + in); }
+
+/* the cliffs, before the stairs are laid (beside the rows a stair may take:
+ * 241 to 270) */
+static void cliff_put(bs_sim *s, uint32_t seed)
+{
+	static const int ROW[4] = { 205, 221, 274, 290 };
+	bc_rng r;
+	int x;
+
+	bc_rng_seed(&r, seed, 0x636c6966);       /* "clif" */
+	cliff_at[0] = 205 - CLIFF_W - (int)bc_rng_range(&r, 24.0f, 56.99f);
+	cliff_at[1] = ROW[(int)bc_rng_range(&r, 0.0f, 3.99f)];
+	cliff_at[2] = (int)bc_rng_range(&r, 2.0f, 14.99f);
+	for (x = cliff_at[0]; x < cliff_at[0] + CLIFF_W; x++) {
+		bs_box(s, x, cliff_at[1], cliff_at[2], x, cliff_at[1] + CLIFF_W - 1, BW_G, 1);
+		bs_box(s, 511 - x, cliff_at[1], cliff_at[2], 511 - x, cliff_at[1] + CLIFF_W - 1, BW_G, 1);
+	}
+	memset(cliff_man, 0, sizeof cliff_man);
+}
+
+/* the cliff's men, a tick: a life begun up there ends on the platform, on
+ * the land (4 or more under the cliff's top), or neither */
+static void cliff_look(const bs_sim *s, int team_size)
+{
+	int i;
+
+	for (i = 0; i < 2 * team_size; i++) {
+		const bs_player *p = &s->p[i];
+		float feet = bc_body_feet(&p->body);
+
+		if (i % team_size >= CLIFF_MEN || !p->alive)
+			continue;
+		if (cliff_man[i].life != p->life) {
+			cliff_man[i].life = p->life;
+			cliff_man[i].done = 0;
+			cliff_lives++;
+		}
+		if (cliff_man[i].done || p->body.airborne)
+			continue;
+		if (feet > (float)cliff_at[2] + 4.0f) { cliff_man[i].done = 1; cliff_down++; }
+		else if (feet < 1.5f && p->body.pos.x > 205.5f && p->body.pos.x < 306.5f && p->body.pos.y > 239.5f && p->body.pos.y < 272.5f) {
+			cliff_man[i].done = 1; cliff_over++;
+		}
+	}
+}
+
+/* a block put in the air (nothing within 4 under it) by a man who was not
+ * building a part or a link */
+static void cliff_block(const bs_sim *s, int pid, int x, int y, int z)
+{
+	char d[300];
+	int k;
+
+	for (k = 1; k <= 4; k++)
+		if (bc_map_in(x, y, z + k) && bc_map_solid(s->truth, x, y, z + k)) return;
+	if (!cliffs || !bc_engine_describe(s->e, pid, d, sizeof d) || strstr(d, "build_part") || strstr(d, "brace"))
+		return;
+	cliff_air++;
+}
+
 /* each block a bot puts: off every team's blueprint (no stair, no link, no
  * order), by the putter's gun, and whether he was on a way out */
 static void put_off(bs_sim *s, int pid, int x, int y, int z, uint32_t color)
@@ -168,6 +241,7 @@ static void put_off(bs_sim *s, int pid, int x, int y, int z, uint32_t color)
 	int g = s->p[pid].gun >= 0 && s->p[pid].gun < 3 ? s->p[pid].gun : 0;
 
 	(void)color;
+	cliff_block(s, pid, x, y, z);
 	if (bc_nav_protect_has(bc_parts_for(s->e, 1), x, y, z) || bc_nav_protect_has(bc_parts_for(s->e, 2), x, y, z))
 		return;
 	off_blocks[g]++;
@@ -658,6 +732,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 	} else {
 		bw_hills_seed(s, seed);           /* each game its own ground */
 	}
+	if (cliffs) cliff_put(s, seed);
 	bw_lay_kind(s, up, corridor, &st);
 	bs_start(s);
 	s->on_build = put_off;
@@ -669,6 +744,11 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 	for (i = 0; i < 2 * team_size; i++) {
 		int team = i < team_size ? 1 : 2, j = i % team_size;
 
+		if (cliffs && j < CLIFF_MEN) {
+			bs_add(s, i, 1, team, 10, guns[j % nguns], seed * 1000u + (uint32_t)i, cliff_x(team, 3 + 2 * j), (float)cliff_at[1] + 4.5f + (float)(j % 2) * 7.0f,
+			       team == 1 ? 1.0f : -1.0f, 0.0f);
+			continue;
+		}
 		bs_add(s, i, 1, team, 10, guns[j % nguns], seed * 1000u + (uint32_t)i, team == 1 ? 150.5f + (float)(j % 5) * 3.0f : 361.5f - (float)(j % 5) * 3.0f,
 		       240.5f + (float)(j / 5 % 4) * 8.0f, team == 1 ? 1.0f : -1.0f, 0.0f);
 	}
@@ -678,6 +758,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 
 		for (i = 0; i < 2 * team_size; i++) s->p[i].blocks = 50;
 		if (k % 60 == 0) bw_tell(s, &st);
+		if (cliffs) cliff_look(s, team_size);
 		for (i = 0; i < 2 * team_size; i++) {
 			/* the floor he stands on, as it is before this tick */
 			const bs_player *p = &s->p[i];
@@ -1091,7 +1172,7 @@ int main(int argc, char **argv)
 	const char *map = NULL, *gun = "rifle";
 	double cs = 0, cs2 = 0, ss = 0, sm = 0;
 
-	while ((c = getopt(argc, argv, "n:s:t:b:g:k:um:c:vw:")) != -1)
+	while ((c = getopt(argc, argv, "n:s:t:b:g:k:uCm:c:vw:")) != -1)
 		switch (c) {
 		case 'n': n = atoi(optarg); break;
 		case 's': seed = (uint32_t)strtoul(optarg, NULL, 10); break;
@@ -1106,12 +1187,13 @@ int main(int argc, char **argv)
 			corridor = !strcmp(optarg, "corridor");
 			break;
 		case 'u': up = 1; break;
+		case 'C': cliffs = 1; break;
 		case 'm': map = optarg; break;
 		case 'c': call_every = atof(optarg); break;
 		case 'v': verbose = 1; break;
 		case 'w': bf_tell = optarg; break;
 		default:
-			fprintf(stderr, "usage: babelgames [-n games] [-s seed] [-t seconds] [-b bots a team] [-g rifle|smg|shotgun|mix] [-k straight|corridor] [-u] [-m map.vxl] [-c secs] [-v] [-w word]\n");
+			fprintf(stderr, "usage: babelgames [-n games] [-s seed] [-t seconds] [-b bots a team] [-g rifle|smg|shotgun|mix] [-k straight|corridor] [-u] [-C] [-m map.vxl] [-c secs] [-v] [-w word]\n");
 			return 2;
 		}
 	if (!pick_guns(gun)) {
@@ -1134,6 +1216,9 @@ int main(int argc, char **argv)
 	       whole_n, team_n, whole_n ? whole_s[whole_n / 2] : -1.0, 100 * share / team_n);
 	printf("  whole, every voxel of it (a corridor's walls too): %d of %d teams, the median of those at %.0f s\n", all_n, team_n,
 	       all_n ? all_s[all_n / 2] : -1.0);
+	if (cliffs)
+		printf("cliff: %d lives begun up there, %d of those men on the platform straight from it, %d down on the land first; %d blocks laid in the air by no part of a structure or link\n",
+		       cliff_lives, cliff_over, cliff_down, cliff_air);
 	printf("play: captures %d (%d and %d by team; %.1f a game, sd %.1f), intel picked up in %d games, kills %d (%d and %d by team); on the platform %d of %d teams, the mean of those at %.0f s\n",
 	       caps, caps_by[0], caps_by[1], cs / n, sqrt(cs2 / n - cs / n * cs / n), pick_n, kills, kills_by[0], kills_by[1], up_n, team_n, up_n ? up_s / up_n : -1.0);
 	for (c = cut_unknown, i = 0; i < HOWS; i++) c += cut_by[0][i] + cut_by[1][i];
