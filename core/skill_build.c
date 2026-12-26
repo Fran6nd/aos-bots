@@ -2975,7 +2975,7 @@ bt_status bc_do_build_perch(void *bot, const bt_args *a, float dt)
  * place, no block, no walkway can be laid, another is at the one there is
  * (its next step is one man's to put), or it stands on that floor
  * already: stranded there, no walkway to it is the way out. */
-enum { WAY_FLOORS = 8192, WAY_MOST = 96, WAY_PAIRS = 64 };
+enum { WAY_FLOORS = BC_LAND_FLOORS, WAY_MOST = 96, WAY_PAIRS = 64 };
 enum { WAY_WALKED = 3 };        /* bld.started: on its way over (build_part has 1 and 2) */
 static const double WAY_AGAIN = 5.0;     /* none could be laid: not looked at again before */
 static const double WAY_FAILED = 45.0;   /* the way on foot not walked, or the walkway laid not built: no other before */
@@ -3044,6 +3044,24 @@ static int floors_walked(const bc_map *m, bc_nav_node at, int hx, int hy, int hz
 	}
 	free(slot);
 	return n;
+}
+
+/* on the LAND: more floors to walk to from where it stands (WAY_FLOORS)
+ * than any height or room has. In the air: from the floor under it. With
+ * no floor of its own (no room to stand, a notch) it is not. */
+int bc_on_the_land(const bc_bot *b)
+{
+	const bc_engine *e = b->e;
+	bc_nav_node at, *walked;
+	bc_body body;
+	int there, n;
+
+	bc_body_of(bc_me(b), &body);
+	if (!bc_nav_node_of_body(e->map, &body, &at) || !(walked = malloc(WAY_FLOORS * sizeof *walked)))
+		return 0;
+	n = floors_walked(e->map, at, -1, -1, -1, 0, NULL, walked, WAY_FLOORS, &there);
+	free(walked);
+	return n == WAY_FLOORS;
 }
 
 /* one voxel of a walkway: where the team may build, in none of its

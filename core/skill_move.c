@@ -47,6 +47,14 @@
  *    camp work), and the condition `stranded` tells the tree, which decides
  *    what a bot with nowhere to go does (2026-11-25: hold and watch, shoot
  *    from there); the engine's pacing is only for a tree that says nothing.
+ *    NOT ON THE LAND. "No way" is a proof that he is shut in only when
+ *    his search ran out of places he can get to; most are searches stopped
+ *    at their cap, or the team's memory of one. A man on an open hill whose tree sent him to three places up a
+ *    long stair had a way to each (40000 expansions and more to find it),
+ *    and was held where he stood for 45 s, again and again (babel,
+ *    2026-12-26: 215 such spells in 32 games). So a third that is no
+ *    proof asks the map whether he can walk away from there
+ *    (bc_on_the_land); he who can is not shut in, nor stranded.
  *  - NEVER A LOOP (nav.h). Another route to the SAME goal is started with
  *    bc_nav_follow_again, so the follower can count what it has reported
  *    for that goal; when it answers GIVE_UP the goal FAILS, and is
@@ -129,8 +137,9 @@ static int move_to(bc_bot *b, bl_vec3 pos, float radius, int raw, int out);
  * which is the same proof without the search (2026-12-09, babel: a man on
  * a perch with no way off asked for stand after stand, each answered from
  * that memory, for 63 s; never counted, he was never stranded, and his
- * tree's `stranded` never chose) */
-static void no_way_counted(bc_bot *b)
+ * tree's `stranded` never chose). `walled`: his own search ran out of
+ * places to go, and few they were: the proof itself */
+static void no_way_counted(bc_bot *b, int walled)
 {
 	bc_engine *e = b->e;
 	bc_mover *mv = &b->mv;
@@ -138,6 +147,13 @@ static void no_way_counted(bc_bot *b)
 	if (e->now - mv->noway_at > BC_UNREACH_SECS) mv->noway = 0;     /* (as long as the team remembers one) */
 	mv->noway_at = e->now;
 	if (++mv->noway >= 3) {
+		if (!walled && bc_on_the_land(b)) {
+			/* on open land it is the goals that are far, not the man
+			 * that is shut in: each is left alone, as any goal with no
+			 * way, and the next one asked for is searched for */
+			mv->noway = 0;
+			return;
+		}
 		mv->noway = 2;          /* the next one that fails shuts it in again */
 		/* shut in again while still stranded: twice as long */
 		mv->shut_until = e->now + (e->now < mv->stranded_until ? 30.0 : 15.0);
@@ -401,7 +417,7 @@ static int move_to(bc_bot *b, bl_vec3 pos, float radius, int raw, int out)
 			until = out ? 0.0 : bc_unreach_until(b, from, n, raw);
 			if (until > e->now) {
 				mv->retry_at = until;
-				no_way_counted(b);
+				no_way_counted(b, 0);
 				return BC_MV_FAILED;
 			}
 			mv->state = BC_MV_PLANNING;
@@ -452,7 +468,7 @@ static int move_to(bc_bot *b, bl_vec3 pos, float radius, int raw, int out)
 				mv->has_route = 0;
 				mv->state = BC_MV_FAILED;
 				mv->retry_at = until;
-				no_way_counted(b);
+				no_way_counted(b, 0);
 				return BC_MV_FAILED;
 			}
 		}
@@ -737,7 +753,7 @@ static void plan_done(bc_bot *b, int st)
 		/* (a way out is the whole way or none: a stranded man does not walk
 		 * the nearest his search got to -- across his roof, to its edge) */
 		if (!capped && (n == 0 || mv->partial_tries >= 2 || mv->nocap || mv->out)) {
-			no_way_counted(b);
+			no_way_counted(b, st == BC_NAV_FAILED && mv->expansions < BC_LAND_FLOORS);
 			mv->state = BC_MV_FAILED;
 			mv->has_route = 0;
 			mv->retry_at = e->now + UNREACHABLE_SECS;
@@ -1299,7 +1315,7 @@ int bc_mover_act(bc_bot *b, const bc_body *body, bc_nav_cmd *cmd)
 			int kind;
 
 			dig_held(b, cmd->ex, cmd->ey, cmd->ez);
-			no_way_counted(b);          /* a way that is not there */
+			no_way_counted(b, 0);       /* a way that is not there */
 			if (bc_nav_follow_failed(&mv->follow, &mv->route, &from, &to, &kind))
 				bc_nav_fail_note(&e->fail, from, to, kind, e->now, FAIL_TTL);
 			mv->edit_held = 0;

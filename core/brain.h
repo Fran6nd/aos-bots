@@ -677,6 +677,11 @@ int bc_move_getting_out(const bc_bot *b);
  * and the searches that found no way were made before it. */
 void bc_move_still_stranded(bc_bot *b);
 void bc_move_unshut(bc_bot *b);
+/* THE LAND: more floors to get to from where one stands than any height or
+ * closed room has. bc_on_the_land: it can walk away from where it stands
+ * (skill_build.c, the flood bridge_to lays its walkway from) */
+enum { BC_LAND_FLOORS = 8192 };
+int bc_on_the_land(const bc_bot *b);
 void bc_move_stop(bc_bot *b);
 /* PLAN: every bot waiting for a route, longest first. */
 void bc_movers_plan(bc_engine *e);

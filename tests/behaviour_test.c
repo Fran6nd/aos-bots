@@ -768,6 +768,43 @@ static void test_stranded_known(void)
 	bs_free(s);
 }
 
+/* NOT STRANDED ON THE LAND (2026-12-26, babel: men on an open hill, sent to
+ * three places up a long stair, whose searches stopped at their cap: held
+ * where they stood for 45 s, again and again, with a way to everywhere).
+ * The same three no-ways as on the pillar above, on open ground, and a
+ * fourth place he has a way to: he goes there. */
+static void test_not_stranded_on_land(void)
+{
+	bs_sim *s = field(2, 160.5f, 330.5f);
+	bc_bot *b;
+	bc_nav_node from = { 230, 256, G }, goal[3] = { { 250, 256, G }, { 230, 280, G }, { 210, 256, G } };
+	int i, k, stranded = 0, there = -1;
+
+	printf("not stranded on open land: three goals with no way known, and a fourth to go to\n");
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "edit=none");
+	bs_set(s, BL_NO_PLAYER, "place.a=250.5 256.5 37.75");
+	bs_set(s, BL_NO_PLAYER, "place.b=230.5 280.5 37.75");
+	bs_set(s, BL_NO_PLAYER, "place.c=210.5 256.5 37.75");
+	bs_set(s, BL_NO_PLAYER, "place.d=230.5 216.5 37.75");
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\npick every=1 sticky=0 noise=0\n\toption none stranded x10\n\t\tdo hold self 2\n"
+	                        "\toption none always\n\t\tselect\n\t\t\tdo go_to @a\n\t\t\tdo go_to @b\n\t\t\tdo go_to @c\n\t\t\tdo go_to @d\n\t\t\twait 1\n");
+	bs_add(s, 0, 1, 1, 6, BL_GUN_RIFLE, 11, 230.5f, 256.5f, 1, 0);
+	bs_step(s);
+	b = (bc_bot *)(uintptr_t)bc_engine_bot(s->e, 0);
+	for (i = 0; i < 3; i++)
+		bc_unreach_note(b, from, goal[i], 0);
+	for (k = 0; k < 60 * 20 && there < 0; k++) {
+		bs_step(s);
+		stranded += s->e->now < b->mv.shut_until || s->e->now < b->mv.stranded_until;
+		if (fabsf(s->p[0].body.pos.y - 216.5f) < 4.0f) there = k;
+	}
+	printf("  stranded %.1f s; at the fourth place %s%.1f s\n", stranded / 60.0, there >= 0 ? "after " : "never in ", (there >= 0 ? there : k) / 60.0);
+	CHECK(stranded == 0);
+	CHECK(there >= 0);
+	bs_free(s);
+}
+
 /* SHOT FROM THE FRONT, ON ITS WAY TO A GOAL BEHIND IT (the owner: "when
  * getting shot at you should almost never turn around and go back").
  * On a bare duty -- its base, behind it -- the head stays on the man who
@@ -960,6 +997,7 @@ int main(void)
 	test_capped_in_a_maze();
 	test_no_way_from_there();
 	test_stranded_known();
+	test_not_stranded_on_land();
 	test_shot_heading_away();
 	test_build_cover();
 	test_dig_out_of_water();

@@ -87,7 +87,7 @@ For `if` and `unless`: true or false. One marked *short for* a comparison of a [
   - `secs`: a number; left out: 3
 - **`in_cover`** -- what threatens it (the man it fights, where a hit came from) has no line of sight to its body as it stands
 - **`ambushing`** -- on its ambush spot, its wait under way (take_ambush: it got there and has not left -- a wait broken off by a fight, a flinch, a call is still its own). A tree puts it above a man in sight: the ambush is waiting for him to come within reach
-- **`stranded`** -- it has no way from where it is to anywhere it was sent: three searches in a row found none (a roof with no way down and no edits, a closed room). While so no route is asked for; a goal where it stands is reached. What it does meanwhile is the tree's: hold and watch, shoot from there
+- **`stranded`** -- it has no way from where it is to anywhere it was sent: three searches in a row found none, and it cannot walk away from there (a roof with no way down and no edits, a closed room; never on open land). While so no route is asked for; a goal where it stands is reached. What it does meanwhile is the tree's: hold and watch, shoot from there
 - **`cover_in_view [steps] [degrees]`** -- there is cover from what threatens it within that many steps walked (default 12) and a cone of that many degrees (default 120, the whole angle) about the bearing to the threat: cover it can see as it faces him, ahead or across, not behind its back
   - `steps`: a number; left out: 12
   - `degrees`: a number; left out: 120

@@ -707,6 +707,23 @@ kept: test_night_lamp_kept).
 
 ## (e) The vocabulary added (all neutral; vocab.h has every word)
 
+- 2026-12-26 (not stranded on the land): the rise in stranded time after
+  `bridge_to` was men on open hills with a way to everywhere. Their goals
+  (up a long stair, the platform) take 38000 to 566000 expansions to find a
+  way to, the longest search stops at 40000, and three such answers, or
+  the team's memory of them, made a man `stranded` for 45 s. Before,
+  `build_perch` had them wander off; now they camped there, and were
+  stranded again on the same spot. The third no-way, unless his own
+  search ran out of places to go (a notch in a cliff: babel_stuck_test),
+  now asks the map whether he can walk away (bc_on_the_land: bridge_to's
+  flood, 8192 floors); he who can is neither shut in nor stranded. Same 32 mixed
+  games: man-seconds stranded 13358 -> 289, captures 243 -> 239, searches
+  +3%, the tool's processor time +6%; with cliffs (-C) 17373 -> 2185,
+  captures 238 -> 223 (sd 2 a game: the noise), men straight to the
+  platform 93 of 1559 lives -> 83 of 1511. behaviour_test. Deaths by
+  falling with the floor still there 51 -> 64 and, with cliffs, 73 -> 93
+  (not looked into). Not done: the searches for those far goals still end
+  at their cap.
 - 2026-12-26 (a walkway lands, the owner: "building bridges in straight
   line from cliff to babel, but sometimes off the platform"): they were
   `build_perch enemy_base` in `babel_stranded`, level and along one axis
@@ -718,7 +735,7 @@ kept: test_night_lamp_kept).
   -C), men on the platform straight from it 0 of 1443 lives -> 93 of 1559,
   blocks in the air 4725 -> 1891, captures 224 -> 238; the plain hills,
   captures 242 -> 243, blocks off every blueprint 3159 -> 1042, but
-  man-seconds stranded 9504 -> 13358 (not looked into). Not done: it tries
+  man-seconds stranded 9504 -> 13358 (the next entry). Not done: it tries
   straight and L-shaped ways only, 96 columns at most.
 - 2026-12-23 (babel's assault, the owner: "a majority of bots tries to
   destroy the enemy tower from the ground if no tower ... if our tower is

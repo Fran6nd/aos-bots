@@ -71,7 +71,12 @@
  *   stranded  man-seconds stranded (`stranded`, or on its way out: get_out)
  *             by gun, and the blocks put off every blueprint (no stair, no
  *             link, no order: what a route builds, a walkway, a cover) by
- *             gun, and how many of those on a way out;
+ *             gun, and how many of those on a way out; then spell by spell:
+ *             where each began (the platform, a stair, a tower area, the
+ *             ground outside), what they ran and where, what they ran as it
+ *             began, how long and how it ended, and the seconds a game.
+ *             BG_STRANDED=<secs> prints each of at least that many seconds
+ *             on stderr: where, after what, how far it got from there;
  *   rounds    blocks rounds broke, by who built them: the other team, or
  *             nobody (the map's, the world's) -- never the shooter's own;
  *             and where nobody's were: the platform, the hills (a column
@@ -331,6 +336,57 @@ static void stood_where(const bs_sim *s, const bw_stairs *st, int i, int fx, int
 	snprintf(out, n, "%.70s; %s", a, near ? "a man beside" : "alone");
 }
 
+/* STRANDED, SPELL BY SPELL: one begins as `stranded` comes to hold and ends
+ * when it has not for a second, at his death or at the game's end. Where he
+ * was as it began (the ground by whose tower area it is in), and what he
+ * ran the tick before; how long, how far he got from there, how it ended;
+ * and what he ran and where, by the second. */
+typedef struct { double from, last; float x, y, far; int k; char where[60], before[60]; } sr_spell;
+static sr_spell sr_now[MEN];
+static tallies sr_ran, sr_before, sr_ended;
+static struct { char where[60]; int n; double secs; } sr_len[24];
+static int sr_n;
+static double sr_game[GAMES];
+
+static void sr_where(const bs_sim *s, const bw_stairs *st, int i, char *out, size_t n)
+{
+	const bc_body *b = &s->p[i].body;
+	int x = (int)floorf(b->pos.x), y = (int)floorf(b->pos.y), z = (int)floorf(bc_body_feet(b) + 0.5f), t, team = s->p[i].team;
+	char w[100];
+
+	z = bc_map_floor_at_or_below(s->truth, x, y, z < 0 ? 0 : z);
+	stood_where(s, st, i, x, y, z, w, sizeof w);
+	w[strcspn(w, ",;")] = 0;
+	if (strcmp(w, "the ground")) {
+		snprintf(out, n, "%.59s", w);
+		return;
+	}
+	t = y < 240 || y > 271 ? 0 : x >= 128 && x <= 225 ? 1 : x >= 286 && x <= 383 ? 2 : 0;
+	snprintf(out, n, "the ground, %s", !t ? "in no tower area" : t == team ? "own tower area" : "their tower area");
+}
+
+static void sr_end(int i, const char *how)
+{
+	sr_spell *q = &sr_now[i];
+	char l[100];
+	double d = q->last - q->from;
+	int k;
+
+	if (q->from < 0.0) return;
+	snprintf(l, sizeof l, "%-6s %s", d < 5 ? "< 5 s" : d < 20 ? "5-20" : d < 60 ? "20-60" : "60+", how);
+	tally_add(&sr_ended, l);
+	for (k = 0; k < sr_n && strcmp(sr_len[k].where, q->where); k++) { }
+	if (k < 24) {
+		if (k == sr_n) snprintf(sr_len[sr_n++].where, sizeof sr_len[0].where, "%s", q->where);
+		sr_len[k].n++;
+		sr_len[k].secs += d;
+	}
+	if (getenv("BG_STRANDED") && d >= atof(getenv("BG_STRANDED")))
+		fprintf(stderr, "stranded #%d %.0f s from %.0f s at %.0f %.0f, %s, after %s: got %.0f away, %s\n", i, d, q->from, (double)q->x, (double)q->y,
+		        q->where, q->before, (double)q->far, how);
+	q->from = -1.0;
+}
+
 static int by_time(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return d < 0 ? -1 : d > 0; }
 static int by_count(const void *a, const void *b) { return ((const tally *)b)->n - ((const tally *)a)->n; }
 
@@ -363,6 +419,28 @@ static void runs(const bc_bot *b, char *out, size_t n)
 		tree_at(nd.line, tree, sizeof tree);
 		snprintf(out, n, "%-18s %s", tree, nd.text);
 	}
+}
+
+static void sr_look(const bs_sim *s, const bw_stairs *st, int i, const bc_bot *b, double now)
+{
+	sr_spell *q = &sr_now[i];
+	const bc_v3 *at = &s->p[i].body.pos;
+	float dx, dy;
+	char r[60], w[60], l[100];
+
+	if (q->from < 0.0) {
+		q->from = now; q->x = at->x; q->y = at->y; q->far = 0.0f; q->k = 0;
+		sr_where(s, st, i, q->where, sizeof q->where);
+		tally_add(&sr_before, q->before);
+	}
+	q->last = now;
+	dx = at->x - q->x; dy = at->y - q->y;
+	if (sqrtf(dx * dx + dy * dy) > q->far) q->far = sqrtf(dx * dx + dy * dy);
+	if (q->k++ % 60) return;
+	runs(b, r, sizeof r);
+	sr_where(s, st, i, w, sizeof w);
+	snprintf(l, sizeof l, "%-46.46s %.50s", r, w);
+	tally_add(&sr_ran, l);
 }
 
 static void count(const char *name)
@@ -734,6 +812,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 	}
 	if (cliffs) cliff_put(s, seed);
 	bw_lay_kind(s, up, corridor, &st);
+	for (i = 0; i < MEN; i++) sr_now[i].from = -1.0;
 	bs_start(s);
 	s->on_build = put_off;
 	bw_settings(s, &st);
@@ -796,8 +875,16 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 		for (i = 0; i < 2 * team_size; i++) {
 			const bc_bot *b = bc_engine_bot(s->e, i);
 
-			if (s->p[i].alive && b && (s->e->now < b->mv.shut_until || s->e->now < b->mv.stranded_until || bc_move_getting_out(b)))
+			if (s->p[i].alive && b && (s->e->now < b->mv.shut_until || s->e->now < b->mv.stranded_until || bc_move_getting_out(b))) {
 				strand_s[s->p[i].gun >= 0 && s->p[i].gun < 3 ? s->p[i].gun : 0] += 1.0 / 60.0;
+				sr_look(s, &st, i, b, now);
+				sr_game[game] += 1.0 / 60.0;
+			} else if (!s->p[i].alive) {
+				sr_end(i, "he died");
+			} else {
+				if (now - sr_now[i].last > 1.0) sr_end(i, "a way found, or no longer asked");
+				if (k % 6 == 0 && b) runs(b, sr_now[i].before, sizeof sr_now[i].before);
+			}
 		}
 		stale += (int)s->e->stale_n; alive += (int)s->e->alive_n;
 		s->e->stale_n = s->e->alive_n = 0;
@@ -1161,6 +1248,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 		if (bytes > built_bytes_most) built_bytes_most = bytes;
 	}
 	cl_finish(s);
+	for (i = 0; i < 2 * team_size; i++) sr_end(i, "the game's end");
 	bs_free(s);
 	return 1;
 }
@@ -1242,6 +1330,14 @@ int main(int argc, char **argv)
 	cl_print();
 	printf("stranded: man-seconds by gun, rifle %.0f, smg %.0f, shotgun %.0f; blocks put off every blueprint, rifle %d, smg %d, shotgun %d (on a way out %d %d %d)\n",
 	       strand_s[0], strand_s[1], strand_s[2], off_blocks[0], off_blocks[1], off_blocks[2], out_blocks[0], out_blocks[1], out_blocks[2]);
+	printf("  by where it began: spells, man-seconds\n");
+	for (i = 0; i < sr_n; i++) printf("    %4d %7.0f  %s\n", sr_len[i].n, sr_len[i].secs, sr_len[i].where);
+	tally_print(&sr_ran, "  what they ran, where they were (man-seconds):", 26);
+	tally_print(&sr_before, "  what they ran as it began (spells):", 12);
+	tally_print(&sr_ended, "  how long, how it ended (spells):", 12);
+	printf("  by game:");
+	for (i = 0; i < n; i++) printf(" %.0f", sr_game[i]);
+	printf("\n");
 	printf("rounds: %d blocks broken by rounds -- %d the other team built, %d nobody (the map's, the world's)\n",
 	       round_breaks[0] + round_breaks[1], round_breaks[1], round_breaks[0]);
 	printf("  nobody's: the platform %d, the hills %d, the rest (a laid stair's) %d\n", round_where[0], round_where[1], round_where[2]);
