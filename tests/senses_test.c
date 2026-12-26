@@ -303,6 +303,48 @@ static void test_knows(void)
 	}
 }
 
+/* knows=shown: the same knowing, of who shows himself only */
+static void test_knows_shown(void)
+{
+	printf("a bot that knows only who shows himself\n");
+	fresh();
+	w.night = 1;
+	cfg.night_sight = 1;
+	put(1, 2, 60.5f, 100.5f, 1.0f, 0.0f);       /* behind it, 40 away, no lamp, not firing */
+	put(2, 2, 400.5f, 400.5f, 1.0f, 0.0f);      /* the other end of the map, the same */
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 0.0, NULL);
+	CHECK(!s.k[1].visible && s.n_visible == 0 && s.nearest_known == -1);
+	/* the far one lights his lamp: known, where he is */
+	w.players[2].flags |= BL_F_LAMP;
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 1.0, NULL);
+	CHECK(s.nearest_known == 2 && s.k[2].pos.x == 400.5f && !s.k[1].visible);
+	w.players[2].flags &= (uint8_t)~BL_F_LAMP;
+	/* the near one fires his gun: within sight with a clear line, he is in sight, whatever it faces */
+	w.players[1].flags |= BL_F_FIRING;
+	w.players[1].tool = BL_TOOL_GUN;
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 10.0, NULL);
+	CHECK(s.k[1].visible && s.nearest == 1);
+	/* he stops and walks off: known as he moves for SHOWN_SECS, then no more */
+	w.players[1].flags &= (uint8_t)~BL_F_FIRING;
+	put(1, 2, 60.5f, 110.5f, 1.0f, 0.0f);
+	w.players[1].tool = BL_TOOL_GUN;
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 12.0, NULL);
+	CHECK(s.k[1].visible && s.k[1].pos.y == 110.5f);
+	put(1, 2, 60.5f, 120.5f, 1.0f, 0.0f);
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 14.0, NULL);
+	CHECK(!s.k[1].visible && s.k[1].pos.y == 110.5f);   /* gone dark: where he was last known, a memory */
+	/* the spade swung is no shot */
+	w.players[1].flags |= BL_F_FIRING;
+	w.players[1].tool = BL_TOOL_SPADE;
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 40.0, NULL);
+	CHECK(!s.k[1].visible);
+	/* by day it has its eyes for the rest: one in front of it is seen, lamp or no lamp */
+	fresh();
+	put(1, 2, 140.5f, 100.5f, 1.0f, 0.0f);
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 50.0, NULL);
+	CHECK(s.k[1].visible);
+}
+
 static void test_hearing(void)
 {
 	bl_vec3 at;
@@ -484,6 +526,7 @@ int main(void)
 	test_memory();
 	test_night();
 	test_knows();
+	test_knows_shown();
 	test_hearing();
 	test_hurt();
 	test_near_miss();

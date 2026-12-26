@@ -38,8 +38,10 @@
  *   night.reach=<voxels>     and how far it lights (60)
  *   night.far=<voxels>       how far night vision sees a lit lamp (192)
  *   night_vision=0|1       * the bot sees by night as by day (senses.h)
- *   knows=0|1              * the bot knows where every living enemy is, by
- *                            no eyes of its own (senses.h)
+ *   knows=0|1|shown        * the bot knows where every living enemy is, by
+ *                            no eyes of its own; shown: only where those
+ *                            are who show themselves, a lamp lit or a gun
+ *                            firing (senses.h)
  *   level=<1-10>           * how good this bot is, changed in its life:
  *                            it stays who and where it is (a BOT event
  *                            with another level makes it anew)
@@ -1636,7 +1638,7 @@ static void ev_set(bc_engine *e, int pid, const char *text)
 	if (!strcmp(key, "knows")) {
 		for (i = 0; i < e->max_bots; i++)
 			if (e->bots[i].used && (!b || b == &e->bots[i]))
-				e->bots[i].knows = atoi(val) != 0;
+				e->bots[i].knows = !strcmp(val, "shown") ? 2 : atoi(val) != 0;
 		return;
 	}
 	if (b)
@@ -2155,7 +2157,7 @@ static int living(const bc_engine *e, const bl_player *p)
 static void look(const bc_engine *e, bc_bot *b)
 {
 	bc_senses_look(b->born ? NULL : &b->senses, &e->sense, e->map, &e->w, b->pid,
-	               (b->night_vision ? BC_GIFT_NIGHT : 0) | (b->knows ? BC_GIFT_KNOWS : 0), e->now, &b->look);
+	               (b->night_vision ? BC_GIFT_NIGHT : 0) | (b->knows == 2 ? BC_GIFT_SHOWN : b->knows ? BC_GIFT_KNOWS : 0), e->now, &b->look);
 }
 
 static void look_job(void *arg, int i)

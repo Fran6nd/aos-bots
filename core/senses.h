@@ -55,6 +55,13 @@
  * and by night, lamp or no lamp. A man within `sight` with a clear line to
  * him is in sight (he can be fought); any other is KNOWN, where he is now.
  *
+ * A BOT THAT KNOWS WHO SHOWS HIMSELF (knows=shown, per bot) has the same
+ * knowing, but only of a man who gives himself away: his lamp lit, or his
+ * gun firing -- and for SHOWN_SECS (3) after he stopped. Of anybody else
+ * it has its eyes and its ears and no more, as any bot: by night, with no
+ * lamp and no night vision, nothing. What it knew of a man who went dark
+ * is a memory like any other: a place to go and look.
+ *
  * MEMORY. For each enemy: where he was last seen, how he was moving and
  * when. It is kept `memory` seconds (12) and trusted less as it ages
  * (bc_senses_confidence): a place to go and look, never a target.
@@ -129,11 +136,13 @@ enum bc_alert { BC_ALERT_CALM = 0, BC_ALERT_SUSPICIOUS = 1, BC_ALERT_ENGAGED = 2
 
 /* how a visible man is seen */
 enum { BC_SEE_VIEW = 1, BC_SEE_CLOSE = 2, BC_SEE_LIT = 4, BC_SEE_LAMP = 8,
-       BC_SEE_KNOWS = 16 };    /* not sight: this bot knows where he is (A BOT THAT KNOWS) */
+       BC_SEE_KNOWS = 16,      /* not sight: this bot knows where he is (A BOT THAT KNOWS) */
+       BC_SEE_SHOWN = 32 };    /* not sight: he shows himself now, to a bot that knows who does */
 
 /* what a bot has beside its eyes */
 enum { BC_GIFT_NIGHT = 1,      /* night vision */
-       BC_GIFT_KNOWS = 2 };    /* it knows where everybody is */
+       BC_GIFT_KNOWS = 2,      /* it knows where everybody is */
+       BC_GIFT_SHOWN = 4 };    /* it knows where whoever shows himself is */
 
 /* the kinds of ping a bot tells apart (see bc_ping_kind) */
 enum bc_ping_kind { BC_PING_NONE = 0, BC_PING_ENEMY, BC_PING_HELP, BC_PING_GO,
@@ -145,6 +154,7 @@ typedef struct bc_known {
 	double seen_at;         /* by this bot's own eyes; < 0: never */
 	double told_at;         /* the board's news of him; < 0: none */
 	double dismissed;       /* board news up to then was gone and looked at */
+	double shown_at;        /* when he last showed himself (BC_GIFT_SHOWN); < 0: never */
 	uint8_t visible;        /* in sight now */
 	uint8_t how;            /* BC_SEE_* */
 	uint8_t pad_[6];

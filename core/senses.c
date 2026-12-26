@@ -12,6 +12,7 @@
 #include "lsd_core.h"
 
 enum { NOTICE_MEMORY_SECS = 6 };            /* aosbot kNoticeMemorySec */
+enum { SHOWN_SECS = 3 };                    /* a man who showed himself is known this long after */
 static const float NOISE_HOLD = 1.2f;       /* aosbot kNoiseHoldSec */
 static const float THREAT_SECS = 8.0f;      /* aosbot: a threat stays valid 8 s */
 static const float ENGAGED_GRACE = 1.5f;    /* aosbot: target-lost grace */
@@ -216,7 +217,7 @@ void bc_senses_reset(bc_senses *s)
 
 	memset(s, 0, sizeof *s);
 	for (i = 0; i < BL_MAX_PLAYERS; i++)
-		s->k[i].seen_at = s->k[i].told_at = s->k[i].dismissed = -1e9;
+		s->k[i].seen_at = s->k[i].told_at = s->k[i].dismissed = s->k[i].shown_at = -1e9;
 	s->nearest = s->nearest_known = -1;
 	s->last_sight = s->hurt_at = s->spotted_new_at = -1e9;
 	s->shot_at = s->fire_since = -1e9;
@@ -237,6 +238,12 @@ static void set_alert(bc_senses *s, const bc_sense_cfg *c, double now)
 		s->alert = BC_ALERT_SUSPICIOUS;
 	else
 		s->alert = BC_ALERT_CALM;
+}
+
+/* A man shows himself: his lamp lit, or his gun firing. */
+static int shows(const bl_player *p)
+{
+	return (p->flags & BL_F_LAMP) || ((p->flags & BL_F_FIRING) && p->tool == BL_TOOL_GUN);
 }
 
 /* Who an enemy is to this bot before any ray: in its field of view or
@@ -297,15 +304,22 @@ void bc_senses_look(const bc_senses *s, const bc_sense_cfg *c, const bc_map *m,
 	for (i = 0; i < BL_MAX_PLAYERS; i++) {
 		const bl_player *p = &w->players[i];
 		int how;
+		int shown = (gifts & BC_GIFT_SHOWN) && shows(p);
+		int knows = (gifts & BC_GIFT_KNOWS) || shown ||
+		            ((gifts & BC_GIFT_SHOWN) && s && now - s->k[i].shown_at < (double)SHOWN_SECS);
 
 		out->how[i] = 0;
 		if (!is_enemy(w, self, i))
 			continue;
-		how = candidate(c, w, self, i, s ? s->k[i].seen_at : -1e9, gifts, now);
+		/* whom it knows it sees as one who knows; anybody else by its eyes */
+		how = candidate(c, w, self, i, s ? s->k[i].seen_at : -1e9,
+		                knows ? gifts | BC_GIFT_KNOWS : gifts & ~BC_GIFT_KNOWS, now);
 		if (how && bc_sight_body(m, me->pos, p->pos, (p->flags & BL_F_CROUCH) != 0))
 			out->how[i] = (uint8_t)how;
-		if (gifts & BC_GIFT_KNOWS)
+		if (knows)
 			out->how[i] |= BC_SEE_KNOWS;
+		if (shown)
+			out->how[i] |= BC_SEE_SHOWN;
 	}
 }
 
@@ -328,10 +342,12 @@ void bc_senses_take(bc_senses *s, const bc_sense_cfg *c, const bl_world *w, int 
 		if (!is_enemy(w, self, i)) {
 			/* a dead man is not somewhere to look for */
 			if (p->state != BL_ALIVE)
-				k->seen_at = k->told_at = -1e9;
+				k->seen_at = k->told_at = k->shown_at = -1e9;
 			continue;
 		}
-		if (look->how[i] & ~BC_SEE_KNOWS) {
+		if (look->how[i] & BC_SEE_SHOWN)
+			k->shown_at = now;
+		if (look->how[i] & ~(BC_SEE_KNOWS | BC_SEE_SHOWN)) {
 			float d3 = dist3(p->pos, me->pos);
 
 			k->visible = 1;
