@@ -36,7 +36,7 @@
  *     -w WORD  the story of every turn back (backforth.h) in which an action
  *              with that in it was run: what he ran, from where to where
  *
- * The world is the tests' (tests/babel_world.h, held to the real scripts by
+ * The world is the tests' (sim/babel_world.h, held to the real scripts by
  * tests/babel_world_test.lua), the trees those of BC_TREES or ./trees: run
  * it from bot/. What babel's bots do is said from this table, over 16 games
  * or more, never from one game: the same change that wins one loses the
@@ -154,7 +154,7 @@
  *             a minute at a time (-v: each game's two teams);
  *   raiders   lives of the men who run dig_weakest: how long, how near the
  *             other stair's weakest step they came, how they ended. */
-#include "../tests/babel_world.h"
+#include "babel_world.h"
 #include "backforth.h"
 #include "campgun.h"
 #include "caller.h"

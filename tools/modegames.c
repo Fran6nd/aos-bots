@@ -36,7 +36,7 @@
  * walking back and forth (backforth.h); who waits in ambush and what it gets
  * him (ambushmen.h); and with -c, the calls and what came of them
  * (caller.h). */
-#include "../tests/town_world.h"
+#include "town_world.h"
 #include "backforth.h"
 #include "campgun.h"
 #include "caller.h"

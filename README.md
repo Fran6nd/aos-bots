@@ -30,6 +30,7 @@ LSd (sandboxed, one thread, 60 ticks a second)        botd (its own process and 
 | [editor/README.md](editor/README.md) | the tree editor: a desktop program to write a tree and try it on bots at once, on a server of its own in Docker |
 | [VOCAB.md](VOCAB.md) | the words a tree may use (generated: `make doc`; `make test` fails when it is stale) |
 | `core/*.h` | each module's header is its documentation; `core/bt.h` the tree runtime, `core/engine.h` the door between the host and the core |
+| `sim/*.h` | the simulated server (`brain_sim.h`) and the worlds laid on it, shared by the tests and the tools; what only a test includes stays in `tests/` |
 | [DECISIONS.md](DECISIONS.md) | every choice of WHAT to do still made in C, and where each should go (the tree, a word's argument, a setting) |
 | [BRAIN-STATUS.md](BRAIN-STATUS.md), [NAV-STATUS.md](NAV-STATUS.md) | what the bots can and cannot do today, the open list, the bench and its baseline |
 | `.claude/skills/bot-*` | for an agent: `bot-behaviour` (adding a behaviour), `bot-tree-tuning` (designing and tuning a tree), `bot-live-debug` (bots misbehaving on a server), `bot-engine-work` (larger work) |

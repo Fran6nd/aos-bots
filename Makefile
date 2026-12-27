@@ -23,6 +23,9 @@ CC ?= cc
 CFLAGS ?= -O2 -g
 STRICT = -std=c11 -Wall -Wextra -Werror -pedantic
 INC = -Icore -Ilink -I$(LSD)/src
+# the simulated server and its worlds (sim/*.h): for the tests and the tools,
+# never for the core
+SIM = -Isim
 # The core holds the server's physics ($(LSD)/src/demoncore.c, below). A
 # fused multiply-add would make a trajectory
 # differ in its last bit from one compiler or machine to the next, and the
@@ -74,10 +77,10 @@ $(B)/bin/botd: $(patsubst botd/%.c,$(B)/botd/%.o,$(BOTD)) $(LINK_OBJ) $(B)/libbo
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lm -lpthread
 
-# a tool is one file with its own main(), over the core (and the tests' worlds)
-$(B)/bin/%: tools/%.c $(B)/libbotcore.a $(wildcard tests/*.h tools/*.h)
+# a tool is one file with its own main(), over the core and the simulator
+$(B)/bin/%: tools/%.c $(B)/libbotcore.a $(wildcard sim/*.h tools/*.h)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(LDFLAGS) $(STRICT) $(INC) -D_POSIX_C_SOURCE=200809L $< $(B)/libbotcore.a -lm -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) $(STRICT) $(INC) $(SIM) -D_POSIX_C_SOURCE=200809L $< $(B)/libbotcore.a -lm -o $@
 
 tools: $(TOOLS)
 
@@ -89,9 +92,9 @@ $(B)/tests/botd_test: tests/botd_test.c $(BOTD_LIB) $(LINK_OBJ) $(wildcard tests
 
 # (and botd's pool: the bench and parallel_test run the planner's units on
 # threads as botd does)
-$(B)/tests/%: tests/%.c $(B)/libbotcore.a $(patsubst link/%.c,$(B)/link/%.o,$(LINK)) $(B)/botd/pool.o $(wildcard tests/*.h)
+$(B)/tests/%: tests/%.c $(B)/libbotcore.a $(patsubst link/%.c,$(B)/link/%.o,$(LINK)) $(B)/botd/pool.o $(wildcard sim/*.h tests/*.h)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(LDFLAGS) $(STRICT) $(INC) -D_POSIX_C_SOURCE=200809L -DCATALOG='"$(CATALOG)"' $< $(patsubst link/%.c,$(B)/link/%.o,$(LINK)) $(B)/botd/pool.o $(B)/libbotcore.a -lm -lpthread -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) $(STRICT) $(INC) $(SIM) -D_POSIX_C_SOURCE=200809L -DCATALOG='"$(CATALOG)"' $< $(patsubst link/%.c,$(B)/link/%.o,$(LINK)) $(B)/botd/pool.o $(B)/libbotcore.a -lm -lpthread -o $@
 
 # VOCAB.md is written by the tool from the words the core has
 doc: $(B)/bin/bttree

@@ -13,7 +13,7 @@
  *              table of its homes, below
  *     scene    only the scenes whose name holds this ("tower 3x3")
  *
- * The scenes are the tests' (tests/zombie_scene.h), the trees those of
+ * The scenes are the tests' (sim/zombie_scene.h), the trees those of
  * BC_TREES or ./trees: run it from bot/. For each scene it says how many of
  * the games brought the man down (two voxels, or a hit) and when (median
  * and worst), how many killed him and when, then a game's mean of edits
@@ -29,7 +29,7 @@
  * (15 s on end with more of them in it than men) (medians; -1: never, in
  * half the games), the edits made and the digs the server refused for
  * being the map's own blocks in it. */
-#include "../tests/zombie_scene.h"
+#include "zombie_scene.h"
 #include <unistd.h>
 
 enum { GAMES = 64 };
