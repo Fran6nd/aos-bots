@@ -12,7 +12,7 @@
  * THEY say anything else. So neither side changes alone. */
 #include "babel_world.h"
 
-enum { X0 = 130, X1 = 382, Y0 = 239, Y1 = 272, KEYS = 64, OUT = 1 << 18 };
+enum { X0 = 110, X1 = 401, Y0 = 200, Y1 = 311, KEYS = 64, OUT = 1 << 18 };
 
 static char *out;
 static size_t len;
@@ -98,7 +98,7 @@ int main(void)
 	static const int gz[] = { 0, 1, 2, 3, 4, 40 };
 	enum { NX = sizeof gx / sizeof gx[0], NY = sizeof gy / sizeof gy[0], NZ = sizeof gz / sizeof gz[0] };
 	const char *path = "tests/babel_world.fixture";
-	bs_sim *s = bs_new(BW_G, 4), *c;
+	bs_sim *s = bs_new(BW_G, 4), *c, *p;
 	bw_stairs st;
 	int x, y, a, team, i, j, k, n1, n2, m1, m2, ok;
 	char *had;
@@ -151,7 +151,7 @@ int main(void)
 	put("world corridor\n");
 	c = bs_new(BW_G, 4);
 	bw_hills(c);
-	bw_lay_kind(c, 0, 1, &st);
+	bw_lay_kind(c, 0, BW_CORRIDOR, &st);
 	for (i = 0; i < keys; i++) { free(val[i]); val[i] = NULL; }
 	keys = 0;
 	c->on_set = on_set;
@@ -168,6 +168,28 @@ int main(void)
 	steps(c, &st, 1, 0, n1 - 3, n1 - 3, 0);
 	cells(c, &st, 2, 0, 0, st.ncell[1][0], 1);
 	said(c, &st, 13);
+
+	/* ... AND WITH SPIRALS (babel_stairs=spiral) */
+	put("world spiral\n");
+	p = bs_new(BW_G, 4);
+	bw_hills(p);
+	bw_lay_kind(p, 0, BW_SPIRAL, &st);
+	for (i = 0; i < keys; i++) { free(val[i]); val[i] = NULL; }
+	keys = 0;
+	p->on_set = on_set;
+	bw_settings(p, &st);
+	p->ev_len = 0;
+	state("spirals: nothing built", 10);
+	said(p, &st, 10);
+	state("spirals: team 1's first a third up; team 2's second whole", 11);
+	cells(p, &st, 1, 0, 0, st.ncell[0][0] / 3, 1);
+	cells(p, &st, 2, 1, 0, st.ncell[1][1], 1);
+	said(p, &st, 11);
+	state("spirals: team 1's first cut at its third step", 13);
+	n1 = st.n[0][0];
+	box(p, bw_step(&st, 1, 0, n1 - 3)[0], bw_step(&st, 1, 0, n1 - 3)[1], bw_step(&st, 1, 0, n1 - 3)[2],
+	    bw_step(&st, 1, 0, n1 - 3)[0], bw_step(&st, 1, 0, n1 - 3)[1], bw_step(&st, 1, 0, n1 - 3)[2], 0);
+	said(p, &st, 13);
 
 	/* who may edit what: an action (0 build, 1 destroy, 2 spade, 3 grenade)
 	 * by a man of team 1 or 2, and a voxel taken by nobody (team 0) */

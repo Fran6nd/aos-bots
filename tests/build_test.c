@@ -2097,6 +2097,70 @@ static void test_held_dig_strands(void)
 	bs_free(s);
 }
 
+/* THE SPIRAL (lib_stairs' spiral), for ground where the straight stair has
+ * something in its way: cell i of the blueprint as babel_plus says it --
+ * the pillar's voxels up to each step's level, then the step's riser and
+ * the step --, bottom first, its top step at (SX0, SY, PZ + 1) */
+static int spiral_cell(int i, int *x, int *y, int *z, int *floor)
+{
+	static const int RING[8][2] = { { -1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 }, { 1, 0 }, { 1, -1 }, { 0, -1 }, { -1, -1 } };
+	int k, c;
+
+	*floor = 0;
+	for (k = base_k(); k >= 0; k--) {
+		if (i-- == 0) { *x = SX0 - 1; *y = SY; *z = step_z(k); return 1; }
+		for (c = 1; c >= 0; c--)
+			if (step_z(k) + c < G && i-- == 0) {
+				*x = SX0 - 1 - RING[k % 8][0]; *y = SY + RING[k % 8][1]; *z = step_z(k) + c; *floor = !c;
+				return 1;
+			}
+	}
+	return 0;
+}
+
+/* A SPIRAL FROM NOTHING, three builders, who then go up it to the platform.
+ * With its whole pillar first in the list (as lib_stairs laid it until
+ * 2026-12-27) the pillar's top voxel was seen from the platform alone: the
+ * three waited under it, the stair whole at 231 s; laid with the steps, at
+ * 73 s. */
+static void test_spiral(void)
+{
+	bs_sim *s = tower_field();
+	int i, x, y, z, fl, n, pid, len = 0, made = 0, up = 0;
+	double all_at = -1.0;
+	char *text = calloc(1, 1 << 16), *msg;
+
+	printf("a spiral from nothing, three builders, then up it to the platform\n");
+	for (n = 0; spiral_cell(n, &x, &y, &z, &fl); n++)
+		len += snprintf(text + len, (1 << 16) - (size_t)len, "%s%d %d %d%s", n ? "; " : "", x, y, z, fl ? " floor" : "");
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "edit=dig");
+	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
+	msg = malloc((size_t)len + 32);
+	sprintf(msg, "blueprint.stair@1=%s", text);
+	bs_set(s, BL_NO_PLAYER, msg);
+	free(msg); free(text);
+	say_place(s, "top", 218.5f, 243.5f, (float)PZ - 2.25f);
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo build_part stair\n\tdo go_to @top 2\n\twait 1\n");
+	for (pid = 0; pid < 3; pid++)
+		bs_add(s, pid, 1, 1, 6, BL_GUN_RIFLE, 500u + (uint32_t)pid * 13u, 190.5f, (float)SY - 1.5f + (float)pid * 1.5f, 1, 0);
+	for (i = 0; i < 60 * 240 && up < 3; i++) {
+		for (pid = 0; pid < 3; pid++) s->p[pid].blocks = 50;
+		bs_step(s);
+		if (i % 30 != 0) continue;
+		for (made = n = 0; spiral_cell(n, &x, &y, &z, &fl); n++) made += bc_map_solid(s->truth, x, y, z);
+		if (made == n && all_at < 0) all_at = s->time;
+		for (pid = up = 0; pid < 3; pid++) up += bc_body_feet(&s->p[pid].body) < (float)PZ + 0.5f && s->p[pid].body.pos.x > (float)SX0 + 1.0f;
+	}
+	printf("  %d of %d voxels, whole at %.0f s; %d of 3 men on the platform at %.0f s; refused for sight %d, into its own builder %d\n",
+	       made, n, all_at, up, i / 60.0, s->vis_refused, s->into_self);
+	CHECK(all_at > 0 && all_at < 150.0);
+	CHECK(up == 3);
+	CHECK(s->vis_refused == 0);
+	CHECK(s->into_self == 0);
+	bs_free(s);
+}
+
 int main(void)
 {
 	test_held_dig_strands();
@@ -2123,6 +2187,7 @@ int main(void)
 	test_corridor_climb();
 	test_corridor_edge_far();
 	test_corridor_edge_first();
+	test_spiral();
 	test_straight_in_order();
 	test_focus();
 	test_far_man();

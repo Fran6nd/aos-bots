@@ -749,6 +749,15 @@ kept: test_night_lamp_kept).
   platform 93 of 1559 lives -> 83 of 1511. behaviour_test. Deaths by
   falling 84 -> 94 and, with cliffs, 117 -> 119, inside the noise. Not
   done: the searches for those far goals still end at their cap.
+- 2026-12-27 (babel where the 45 degree stair has no room): nothing in the
+  core. The gamemode lays a spiral there and only feet men can walk to;
+  build_test plays the spiral (its pillar rises with its steps: whole at
+  73 s, 231 s with the pillar first). `babelgames -R` is ground under a
+  roof, `-k spiral`, `-A 1` one team alone, `-S` blueprints said by
+  dev/babel-stairs.lua. 32 mixed games of 300 s, `-R`, straight -> spiral:
+  whole stairs 3 -> 15 of 64, teams on the platform 16 -> 27, captures 8 ->
+  25, stale 22.1% -> 0.3%. Still slow in a fight: one man's work at a time,
+  its foot where the teams meet.
 - 2026-12-26 (a walkway lands, the owner: "building bridges in straight
   line from cliff to babel, but sometimes off the platform"): they were
   `build_perch enemy_base` in `babel_stranded`, level and along one axis

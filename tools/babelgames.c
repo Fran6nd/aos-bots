@@ -1,7 +1,7 @@
 /* babelgames.c -- many games of babel on the simulated server, as a table
  *
  *   babelgames [-n games] [-s first seed] [-t seconds] [-b bots a team]
- *              [-g guns] [-k kind] [-u] [-C] [-m map.vxl] [-c secs] [-v] [-w word]
+ *              [-g guns] [-k kind] [-u] [-C] [-R] [-A team] [-m map.vxl] [-S stairs] [-c secs] [-v] [-w word]
  *
  *     -n 16    games, each with its own bots (seed, seed + 1, ...)
  *     -s 11    the first game's seed
@@ -10,14 +10,23 @@
  *     -g rifle the guns they carry: rifle, smg, shotgun, or mix (of each five
  *              of a team, two rifles, two SMGs and a shotgun)
  *     -k straight  the kind of the stairs (babel_stairs): straight, or
- *              corridor (walled on both sides)
+ *              corridor (walled on both sides), or spiral (round a pillar,
+ *              by the platform's edge)
  *     -C       a sheer cliff on each side, 24 to 56 columns from the platform,
  *              its top 2 to 14 down, on rows beside the platform's (drawn from the seed, the sides mirrored),
  *              and five of each team spawn on it: whether they get to the
  *              platform from up there (the line `cliff`)
  *     -u       each team's first stair is UP when the game starts; without
  *              it they build from nothing
+ *     -R       a roof on each side over every row a stair may take, which a
+ *              straight one or a corridor runs into halfway up: ground where
+ *              only a spiral fits
+ *     -A 1     team 1 alone, the other held far off (-A 2: team 2): how long
+ *              the building itself takes
  *     -m FILE  a real map (.vxl); without it the tests' generated hills
+ *     -S FILE  the stairs as the gamemode itself lays them there, whatever
+ *              -k: what dev/babel-stairs.lua --say <kinds> <map.vxl> wrote
+ *              (without it a real map's are on the tests' rows, room or not)
  *     -c 20    a person of team 1 at its spawn calls every that many
  *              seconds "Destroy this" on a structure of theirs -- their
  *              stair, as it is (caller.h); -c 0: he stands there and calls
@@ -159,7 +168,10 @@ static int whats, what_all;
 static int team_n, all_n, whole_n, up_n, pick_n, caps, caps_by[2], kills, kills_by[2], falls, lives, life_near[3], life_shot, life_fell, part_still;
 static double whole_s[GAMES * 2], all_s[GAMES * 2], share, up_s, stale_s[GAMES], longest, life_s, cap_g[GAMES], alive_s, unfinished_s;
 static char longest_why[160];
-static int corridor;                        /* -k corridor */
+static const char *const kind_name[] = { "straight", "corridor", "spiral" };   /* bw_stairs' kinds */
+static int kind;                            /* -k */
+static int alone;                           /* -A: this team alone */
+static const char *stairs_said;             /* -S: a file of stairs, as dev/babel-stairs.lua --say writes them */
 /* -C: the cliff (team 1's: x0, y0, its top z; team 2's mirrored) */
 enum { CLIFF_W = 16, CLIFF_MEN = 5 };
 static int cliffs, cliff_at[3], cliff_lives, cliff_over, cliff_down, cliff_air;
@@ -200,6 +212,25 @@ static void cliff_put(bs_sim *s, uint32_t seed)
 		bs_box(s, 511 - x, cliff_at[1], cliff_at[2], 511 - x, cliff_at[1] + CLIFF_W - 1, BW_G, 1);
 	}
 	memset(cliff_man, 0, sizeof cliff_man);
+}
+
+/* -R: GROUND WHERE NO STRAIGHT STAIR FITS: a roof on four pillars over every
+ * row a stair may take, each side, from 186 to 194: the men walk under it,
+ * and a stair running out from the platform passes through it halfway up
+ * (its own team may break nothing there) */
+static int roofs;
+
+static void roof_put(bs_sim *s)
+{
+	int side, i;
+
+	for (side = 0; side < 2; side++) {
+		int x0 = side ? 511 - 194 : 186, x1 = x0 + 8;
+
+		bs_box(s, x0, 236, 16, x1, 275, 17, 1);
+		for (i = 0; i < 4; i++)
+			bs_box(s, i & 1 ? x1 : x0, i & 2 ? 275 : 236, 18, i & 1 ? x1 : x0, i & 2 ? 275 : 236, BW_G, 1);
+	}
 }
 
 /* the cliff's men, a tick: a life begun up there ends on the platform, on
@@ -322,17 +353,16 @@ static void stood_where(const bs_sim *s, const bw_stairs *st, int i, int fx, int
 		snprintf(a, sizeof a, "the platform");
 	for (t = 1; t <= 2 && !a[0]; t++)
 		for (w = 0; w < 2 && !a[0]; w++) {
-			int row = bw_row(st, w), k = t == 1 ? 205 - fx : fx - 306, top = bw_top(s, t, w, st);
+			int k, top = bw_top(s, t, w, st);
 			const char *whose = p->team == t ? "own" : "their";
 
-			if (k < 0 || k >= st->n[t - 1][w])
-				continue;
-			if (fy == row && fz == 2 + k)
+			for (k = 0; k < st->n[t - 1][w] && (bw_step(st, t, w, k)[0] != fx || bw_step(st, t, w, k)[1] != fy || bw_step(st, t, w, k)[2] != fz); k++) ;
+			if (k < st->n[t - 1][w])
 				snprintf(a, sizeof a, "%s stair %d, a step %s, walls %d", whose, w + 1,
 				         top < 0 || k < top ? "over its top" : k == top ? "its top" : k - top <= 2 ? "1-2 under its top" : "3+ under its top",
-				         bw_solid(s, fx, row - 1, fz - 1) + bw_solid(s, fx, row + 1, fz - 1));
-			else if ((fy == row - 1 || fy == row + 1) && bw_cell(st, t, w, fx, fy, fz))
-				snprintf(a, sizeof a, "%s stair %d, a wall's top", whose, w + 1);
+				         bw_solid(s, fx, fy - 1, fz - 1) + bw_solid(s, fx, fy + 1, fz - 1));
+			else if (bw_cell(st, t, w, fx, fy, fz))
+				snprintf(a, sizeof a, "%s stair %d, %s", whose, w + 1, st->kind == BW_CORRIDOR ? "a wall's top" : "no step of it");
 		}
 	if (!a[0])
 		snprintf(a, sizeof a, "%s", fz >= bw_ground(s, fx, fy) ? "the ground"
@@ -875,7 +905,19 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 		bw_hills_seed(s, seed);           /* each game its own ground */
 	}
 	if (cliffs) cliff_put(s, seed);
-	bw_lay_kind(s, up, corridor, &st);
+	if (roofs) roof_put(s);
+	if (stairs_said) {
+		FILE *f = fopen(stairs_said, "r");
+		int ok = f && bw_lay_from(s, up, kind, f, &st);
+
+		if (f) fclose(f);
+		if (!ok) {
+			fprintf(stderr, "babelgames: %s: not the stairs dev/babel-stairs.lua --say writes\n", stairs_said);
+			return 0;
+		}
+	} else {
+		bw_lay_kind(s, up, kind, &st);
+	}
 	for (i = 0; i < MEN; i++) sr_now[i].from = -1.0;
 	bs_start(s);
 	s->on_build = put_off;
@@ -901,6 +943,12 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 
 		for (i = 0; i < 2 * team_size; i++) s->p[i].blocks = 50;
 		if (k % 60 == 0) bw_tell(s, &st);
+		if (alone)                      /* (the other team held out of everybody's way) */
+			for (i = alone == 1 ? team_size : 0, t = i + team_size; i < t; i++) {
+				s->p[i].body.pos.x = 480.5f + (float)(i % 5);
+				s->p[i].body.pos.y = 470.5f + (float)(i % team_size / 5);
+				s->p[i].body.pos.z = BW_G - 2.25f;
+			}
 		if (cliffs) cliff_look(s, team_size);
 		for (i = 0; i < 2 * team_size; i++) {
 			/* the floor he stands on, as it is before this tick */
@@ -1098,7 +1146,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 					{
 						int kk;
 
-						for (kk = st.n[t][w] - 1; kk >= 0 && bw_solid(s, bw_step_x(t + 1, kk), bw_row(&st, w), 2 + kk); kk--) ;
+						for (kk = st.n[t][w] - 1; kk >= 0 && bw_step_solid(s, &st, t + 1, w, kk); kk--) ;
 						cut_k[t] = kk; cut_w[t] = w; cut_t[t] = now; cut_n[t] = n;
 						rp_cuts++;
 					}
@@ -1139,13 +1187,17 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 				else if (!whole_now && !strncmp(r, "babel_stair_up ", 15))
 					tally_add(&bq_idle, r);
 				if (now - cut_t[t] <= 30.0 && cut_k[t] >= 0) {
-					float dx = p->body.pos.x - (float)bw_step_x(t + 1, cut_k[t]) - 0.5f, dy = p->body.pos.y - (float)bw_row(&st, cut_w[t]) - 0.5f;
+					const int16_t *c = bw_step(&st, t + 1, cut_w[t], cut_k[t]);
+					float dx = p->body.pos.x - (float)c[0] - 0.5f, dy = p->body.pos.y - (float)c[1] - 0.5f;
 
 					if (building) { dsum += sqrtf(dx * dx + dy * dy); dn++; }
 					for (w = 0; w < 2 && !onstair; w++)
-						for (kk = 0; kk < st.n[t][w] && !onstair; kk++)
-							onstair = (int)floorf(p->body.pos.x) == bw_step_x(t + 1, kk) && (int)floorf(p->body.pos.y) == bw_row(&st, w) &&
-							          fabsf(bc_body_feet(&p->body) - (float)(2 + kk)) < 0.6f;
+						for (kk = 0; kk < st.n[t][w] && !onstair; kk++) {
+							const int16_t *c = bw_step(&st, t + 1, w, kk);
+
+							onstair = (int)floorf(p->body.pos.x) == c[0] && (int)floorf(p->body.pos.y) == c[1] &&
+							          fabsf(bc_body_feet(&p->body) - (float)c[2]) < 0.6f;
+						}
 					on += onstair;
 					idle += onstair && !building;
 				}
@@ -1229,7 +1281,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 			if (!p->alive || !b) continue;
 			runs(b, r, sizeof r);
 			if (wk < 0) wk = st.n[them - 1][w] - 1;
-			dx = p->body.pos.x - (float)bw_step_x(them, wk); dy = p->body.pos.y - (float)bw_row(&st, w); dz = p->body.pos.z - (float)(2 + wk);
+			dx = p->body.pos.x - (float)bw_step(&st, them, w, wk)[0]; dy = p->body.pos.y - (float)bw_step(&st, them, w, wk)[1]; dz = p->body.pos.z - (float)bw_step(&st, them, w, wk)[2];
 			d = sqrtf(dx * dx + dy * dy + dz * dz);
 			if (d < m[i].near) m[i].near = d;
 			m[i].raider |= strstr(r, "dig_weakest") != NULL;
@@ -1326,7 +1378,7 @@ int main(int argc, char **argv)
 	const char *map = NULL, *gun = "rifle";
 	double cs = 0, cs2 = 0, ss = 0, sm = 0;
 
-	while ((c = getopt(argc, argv, "n:s:t:b:g:k:uCm:c:vw:")) != -1)
+	while ((c = getopt(argc, argv, "n:s:t:b:g:k:uCRA:m:S:c:vw:")) != -1)
 		switch (c) {
 		case 'n': n = atoi(optarg); break;
 		case 's': seed = (uint32_t)strtoul(optarg, NULL, 10); break;
@@ -1334,20 +1386,23 @@ int main(int argc, char **argv)
 		case 'b': size = atoi(optarg); break;
 		case 'g': gun = optarg; break;
 		case 'k':
-			if (strcmp(optarg, "straight") && strcmp(optarg, "corridor")) {
-				fprintf(stderr, "babelgames: -k straight or corridor\n");
+			for (kind = 0; kind < 3 && strcmp(optarg, kind_name[kind]); kind++) ;
+			if (kind == 3) {
+				fprintf(stderr, "babelgames: -k straight, corridor or spiral\n");
 				return 2;
 			}
-			corridor = !strcmp(optarg, "corridor");
 			break;
 		case 'u': up = 1; break;
 		case 'C': cliffs = 1; break;
+		case 'R': roofs = 1; break;
+		case 'A': alone = atoi(optarg); break;
 		case 'm': map = optarg; break;
+		case 'S': stairs_said = optarg; break;
 		case 'c': call_every = atof(optarg); break;
 		case 'v': verbose = 1; break;
 		case 'w': bf_tell = optarg; break;
 		default:
-			fprintf(stderr, "usage: babelgames [-n games] [-s seed] [-t seconds] [-b bots a team] [-g rifle|smg|shotgun|mix] [-k straight|corridor] [-u] [-C] [-m map.vxl] [-c secs] [-v] [-w word]\n");
+			fprintf(stderr, "usage: babelgames [-n games] [-s seed] [-t seconds] [-b bots a team] [-g rifle|smg|shotgun|mix] [-k straight|corridor|spiral] [-u] [-C] [-R] [-A team] [-m map.vxl] [-S stairs] [-c secs] [-v] [-w word]\n");
 			return 2;
 		}
 	if (!pick_guns(gun)) {
@@ -1364,8 +1419,8 @@ int main(int argc, char **argv)
 	qsort(whole_s, (size_t)whole_n, sizeof whole_s[0], by_time);
 	qsort(all_s, (size_t)all_n, sizeof all_s[0], by_time);
 	qsort(what, (size_t)whats, sizeof what[0], by_count);
-	printf("babel, %d games of %d s, %d bots a team (guns: %s), %s, %s stairs %s\n", n, secs, size, gun, map ? map : "generated hills",
-	       corridor ? "corridor" : "straight", up ? "up at the start" : "from nothing");
+	printf("babel, %d games of %d s, %d bots a team (guns: %s), %s, %s stairs %s\n", n, secs, size, gun, map ? map : roofs ? "generated hills, a roof over every run" : "generated hills",
+	       kind_name[kind], up ? "up at the start" : "from nothing");
 	printf("stairs: %d of %d teams had a whole one, the median of those at %.0f s; the best stair at the end %.0f%% of its steps\n",
 	       whole_n, team_n, whole_n ? whole_s[whole_n / 2] : -1.0, 100 * share / team_n);
 	printf("  whole, every voxel of it (a corridor's walls too): %d of %d teams, the median of those at %.0f s\n", all_n, team_n,

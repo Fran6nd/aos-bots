@@ -15,7 +15,10 @@
  *     Straight (babel_stairs=straight): what WIDENS the first on 256.
  *     Corridor (bw_lay_kind): with each step its walls on the rows either
  *     side, from its level to three over it, and nothing to widen; the
- *     second on 251, a row apart from the first's walls. The row BETWEEN
+ *     second on 251, a row apart from the first's walls. Spiral: a ring of
+ *     steps round a pillar in the three columns by the platform's edge
+ *     (bw_lay_spiral), the second on 251 as well, nothing to widen and
+ *     nothing between. The row BETWEEN
  *     the two (254; a corridor's, 253) is a straight band told with what
  *     widens the first (bw_lay_between). And once a second
  *     (bw_tell) the places and the facts as the stairs stand;
@@ -40,16 +43,20 @@
 #include "brain_sim.h"
 #include <stdarg.h>
 
-enum { BW_G = 56, BW_ROW = 255, BW_WIDE = 256, BW_ROW2 = 253, BW_ROW2_CORRIDOR = 251, BW_STEPS = 60, BW_WANTED_SECS = 60,
-       BW_CELLS = 10 * BW_STEPS };
+enum { BW_G = 56, BW_ROW = 255, BW_WIDE = 256, BW_ROW2 = 253, BW_ROW2_WALLED = 251, BW_STEPS = 60, BW_WANTED_SECS = 60,
+       BW_CELLS = 64 * BW_STEPS };    /* (the band between two stairs far apart: two voxels a step on each of up to 28 rows) */
+
+/* the kinds of babel_stairs the sim lays */
+enum { BW_STRAIGHT, BW_CORRIDOR, BW_SPIRAL };
 
 /* a team's stairs as laid: [team - 1][0: the first, 1: the second] */
 typedef struct {
-	int corridor;                       /* the kind laid (babel_stairs): 0 straight, 1 corridor */
+	int kind;                           /* the kind laid (babel_stairs) */
 	int n[2][2];                        /* steps: k = 0 the top .. n - 1 the lowest */
 	int16_t cell[2][3][BW_CELLS][4];    /* the blueprints, in lib_stairs' order, x y z and 1 for a step (a floor); [2]: what widens the first */
 	int ncell[2][3];
 	int foot[2][2][3];                  /* where a body climbs on from: x, y, the ground's z */
+	int16_t step[2][2][BW_STEPS][3];    /* the steps, x y z, k = 0 the top */
 	uint8_t seen[2][2][BW_STEPS];       /* steps seen built */
 	double cut_at[2];                   /* when one of the team's was last cut (-1e9: never) */
 } bw_stairs;
@@ -110,9 +117,21 @@ static inline void bw_hills(bs_sim *s)
 static inline int bw_step_x(int team, int k) { return team == 1 ? 205 - k : 306 + k; }
 static inline int bw_row(const bw_stairs *st, int which)
 {
-	return which == 0 ? BW_ROW : which == 1 ? (st->corridor ? BW_ROW2_CORRIDOR : BW_ROW2) : BW_WIDE;
+	return which == 0 ? BW_ROW : which == 1 ? (st->kind != BW_STRAIGHT ? BW_ROW2_WALLED : BW_ROW2) : BW_WIDE;
+}
+/* step k of a team's stair (which: 0 its first, 1 its second), from the top down */
+static inline const int16_t *bw_step(const bw_stairs *st, int team, int which, int k)
+{
+	return st->step[team - 1][which][k];
 }
 static inline int bw_solid(const bs_sim *s, int x, int y, int z) { return z >= 0 && bc_map_solid(s->truth, x, y, z); }
+
+static inline int bw_step_solid(const bs_sim *s, const bw_stairs *st, int team, int which, int k)
+{
+	const int16_t *p = bw_step(st, team, which, k);
+
+	return bw_solid(s, p[0], p[1], p[2]);
+}
 
 /* the top of the ground in a column: of the solid run that goes down to the
  * bottom of the map (babel_plus, ground_at) */
@@ -129,7 +148,7 @@ static inline int bw_built(const bs_sim *s, int team, int which, const bw_stairs
 {
 	int k, n = 0;
 
-	for (k = 0; k < st->n[team - 1][which]; k++) n += bw_solid(s, bw_step_x(team, k), bw_row(st, which), 2 + k);
+	for (k = 0; k < st->n[team - 1][which]; k++) n += bw_step_solid(s, st, team, which, k);
 	return n;
 }
 
@@ -139,13 +158,13 @@ static inline int bw_top(const bs_sim *s, int team, int which, const bw_stairs *
 {
 	int n = st->n[team - 1][which], k = n - 1;
 
-	while (k >= 0 && bw_solid(s, bw_step_x(team, k), bw_row(st, which), 2 + k)) k--;
+	while (k >= 0 && bw_step_solid(s, st, team, which, k)) k--;
 	return k + 1 < n ? k + 1 : -1;
 }
 
 static inline int bw_whole(const bs_sim *s, int team, int which, const bw_stairs *st)
 {
-	return bw_built(s, team, which, st) == st->n[team - 1][which];
+	return st->n[team - 1][which] > 0 && bw_built(s, team, which, st) == st->n[team - 1][which];
 }
 
 /* the team's best stair, the further up, its first on a tie (team_state) */
@@ -195,6 +214,61 @@ static inline int bw_rests(const bs_sim *s, const bw_stairs *st, int team, int w
 	       bw_cell(st, team, w, x, y, z - 1);
 }
 
+static inline void bw_set_step(bw_stairs *st, int team, int which, int k, int x, int y, int z)
+{
+	int16_t *p = st->step[team - 1][which][k];
+
+	p[0] = (int16_t)x; p[1] = (int16_t)y; p[2] = (int16_t)z;
+}
+
+/* the column a body climbs onto the lowest step from: the one the stair
+ * would have gone on to, else one beside that step (lib_stairs, foot_of) */
+static inline void bw_foot(const bs_sim *s, int team, int which, bw_stairs *st, int wx, int wy)
+{
+	static const int D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	const int16_t *b = bw_step(st, team, which, st->n[team - 1][which] - 1);
+	int *foot = st->foot[team - 1][which], i, z;
+
+	for (i = 0; i < 5; i++) {
+		int x = i == 0 ? wx : b[0] + D[i - 1][0], y = i == 0 ? wy : b[1] + D[i - 1][1], g = bw_ground(s, x, y), clear = g - b[2] <= 1 && b[2] - g <= 3;
+
+		if (y < 241 || y > 270 || (x >= 206 && x <= 305)) continue;
+		for (z = g - 3; z < g; z++) clear &= !bw_cell(st, team, which, x, y, z) && !(which == 0 && bw_cell(st, team, 2, x, y, z));
+		if (!clear) continue;
+		foot[0] = x; foot[1] = y; foot[2] = g;
+		return;
+	}
+}
+
+/* the spiral (lib_stairs, LAY.spiral): a ring of eight columns round a
+ * pillar, a voxel a step down from its top, to the ground; its blueprint the
+ * pillar's voxels up to each step's level, then that step's riser and floor */
+static inline void bw_lay_spiral(const bs_sim *s, int team, int which, bw_stairs *st)
+{
+	static const int RING[8][2] = { { -1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 }, { 1, 0 }, { 1, -1 }, { 0, -1 }, { -1, -1 } };
+	int dx = team == 1 ? -1 : 1, cx = bw_step_x(team, 0) + dx, row = bw_row(st, which), n, k, x, y, g, up;
+
+	for (n = 0;; n++) {
+		x = cx + dx * RING[n % 8][0]; y = row + RING[n % 8][1]; g = bw_ground(s, x, y);
+		if (2 + n >= g) break;
+		bw_set_step(st, team, which, n, x, y, 2 + n);
+		if (2 + n < g - 1) continue;
+		n++;
+		x = cx + dx * RING[n % 8][0]; y = row + RING[n % 8][1];
+		break;
+	}
+	st->n[team - 1][which] = n;
+	up = bw_ground(s, cx, row) - 1;
+	for (k = n - 1; k >= 0; k--) {
+		const int16_t *p = bw_step(st, team, which, k);
+
+		for (; up >= p[2]; up--) bw_put(st, team, which, cx, row, up, 0);
+		if (p[2] + 1 < bw_ground(s, p[0], p[1])) bw_put(st, team, which, p[0], p[1], p[2] + 1, 0);
+		bw_put(st, team, which, p[0], p[1], p[2], 1);
+	}
+	bw_foot(s, team, which, st, x, y);
+}
+
 /* a stair laid: its steps down to the first that rests on the ground; its
  * blueprint, bottom first -- each step's riser and floor (lib_stairs, band:
  * those under the ground left out), and a corridor's walls beside it, each
@@ -203,38 +277,32 @@ static inline int bw_rests(const bs_sim *s, const bw_stairs *st, int team, int w
  * and its foot (lib_stairs: LAY.straight, LAY.corridor, foot_of) */
 static inline void bw_lay_one(const bs_sim *s, int team, int which, bw_stairs *st)
 {
-	static const int D[5][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-	int t = team - 1, row = bw_row(st, which), k, i, bx, bz, side, z;
+	int t = team - 1, row = bw_row(st, which), k, side, z;
 
+	if (st->kind == BW_SPIRAL) {
+		bw_lay_spiral(s, team, which, st);
+		return;
+	}
 	for (k = 0; k < BW_STEPS; k++)
 		if (2 + k >= bw_ground(s, bw_step_x(team, k), row) - 1) { k++; break; }
 	st->n[t][which] = k;
+	while (k-- > 0) bw_set_step(st, team, which, k, bw_step_x(team, k), row, 2 + k);
 	for (k = st->n[t][which] - 1; k >= 0; k--) {
 		int x = bw_step_x(team, k), g = bw_ground(s, x, row), gw = bw_ground(s, x, BW_WIDE);
 
 		if (3 + k < g) bw_put(st, team, which, x, row, 3 + k, 0);
 		if (2 + k < g) bw_put(st, team, which, x, row, 2 + k, 1);
-		if (which == 0 && !st->corridor) {
+		if (which == 0 && st->kind == BW_STRAIGHT) {
 			if (3 + k < gw) bw_put(st, team, 2, x, BW_WIDE, 3 + k, 0);
 			if (2 + k < gw) bw_put(st, team, 2, x, BW_WIDE, 2 + k, 0);
 		}
-		for (side = -1; st->corridor && side <= 1; side += 2)
+		for (side = -1; st->kind == BW_CORRIDOR && side <= 1; side += 2)
 			for (z = 2 + k; z >= k - 1; z--)
 				if (z >= 0 && z < bw_ground(s, x, row + side) && !bw_refused(x, row + side, z) &&
 				    bw_rests(s, st, team, which, x, row + side, z))
 					bw_put(st, team, which, x, row + side, z, 0);
 	}
-	k = st->n[t][which];
-	bx = bw_step_x(team, k - 1); bz = 1 + k;
-	for (i = 0; i < 5; i++) {
-		int x = i == 0 ? bw_step_x(team, k) : bx + D[i][0], y = row + D[i][1], g = bw_ground(s, x, y), clear = g - bz <= 1;
-
-		if (y < 241 || y > 270 || (x >= 206 && x <= 305)) continue;
-		for (z = g - 3; z < g; z++) clear &= !bw_cell(st, team, which, x, y, z) && !(which == 0 && bw_cell(st, team, 2, x, y, z));
-		if (!clear) continue;
-		st->foot[t][which][0] = x; st->foot[t][which][1] = y; st->foot[t][which][2] = g;
-		break;
-	}
+	bw_foot(s, team, which, st, bw_step_x(team, st->n[t][which]), row);
 }
 
 /* THE ROWS BETWEEN a team's two stairs (babel_plus, between): a straight
@@ -243,8 +311,9 @@ static inline void bw_lay_one(const bs_sim *s, int team, int which, bw_stairs *s
  * what widens the first */
 static inline void bw_lay_between(const bs_sim *s, int team, bw_stairs *st)
 {
-	int lo = bw_row(st, 1) + (st->corridor ? 1 : 0), hi = bw_row(st, 0) - (st->corridor ? 1 : 0), row, k, n;
+	int lo = bw_row(st, 1) + (st->kind == BW_CORRIDOR ? 1 : 0), hi = bw_row(st, 0) - (st->kind == BW_CORRIDOR ? 1 : 0), row, k, n;
 
+	if (st->kind == BW_SPIRAL) return;
 	for (row = lo + 1; row < hi; row++) {
 		for (n = 0; n < BW_STEPS; n++)
 			if (2 + n >= bw_ground(s, bw_step_x(team, n), row) - 1) { n++; break; }
@@ -290,10 +359,54 @@ static inline int bw_platform(const bs_sim *s)
 	return n;
 }
 
+/* STAIRS AS THE REAL MODE LAYS THEM on a map of its own: the blueprints
+ * dev/babel-stairs.lua --say writes, a line each (blueprint.<name>@<team>=
+ * x y z floor; ...). Their steps are their floors, in the order laid, bottom
+ * first. 0: not such a file. */
+static inline int bw_lay_said(const bs_sim *s, FILE *f, bw_stairs *st)
+{
+	static const char *const NAME[3] = { "stair@", "stair2@", "widen@" };
+	static char line[1 << 16];
+	int t, w, k, x, y, z, said = 0;
+
+	while (fgets(line, sizeof line, f)) {
+		char *p = strchr(line, '=');
+
+		for (w = 0; w < 3 && (!p || strncmp(line, "blueprint.", 10) || strncmp(line + 10, NAME[w], strlen(NAME[w]))); w++) ;
+		if (w == 3) return 0;
+		t = p[-1] - '0';
+		if (t < 1 || t > 2) return 0;
+		for (p++; sscanf(p, "%d %d %d", &x, &y, &z) == 3; p += p[0] == ';') {
+			size_t l = strcspn(p, ";\n");
+
+			if (st->ncell[t - 1][w] == BW_CELLS) return 0;
+			bw_put(st, t, w, x, y, z, l > 5 && !strncmp(p + l - 5, "floor", 5));
+			p += l;
+		}
+		for (k = st->ncell[t - 1][w] - 1; w < 2 && k >= 0; k--) {
+			const int16_t *c = st->cell[t - 1][w][k];
+
+			if (c[3]) bw_set_step(st, t, w, st->n[t - 1][w]++, c[0], c[1], c[2]);
+		}
+		said++;
+	}
+	for (t = 1; t <= 2; t++)
+		for (w = 0; w < 2; w++) {
+			if (!st->n[t - 1][w]) {
+				if (w == 0) return 0;
+				continue;                /* (a team with room for one) */
+			}
+			const int16_t *b = bw_step(st, t, w, st->n[t - 1][w] - 1);
+
+			bw_foot(s, t, w, st, b[0], b[1]);
+		}
+	return said > 0;
+}
+
 /* the world, before bs_start: the platform, the stairs laid out on the
  * ground as it is -- straight, or corridors -- and each first stair built,
  * or not */
-static inline void bw_lay_kind(bs_sim *s, int built, int corridor, bw_stairs *st)
+static inline int bw_lay_from(bs_sim *s, int built, int kind, FILE *said, bw_stairs *st)
 {
 	int t, k, w;
 
@@ -303,11 +416,12 @@ static inline void bw_lay_kind(bs_sim *s, int built, int corridor, bw_stairs *st
 	s->tent[1].x = 361.5f; s->tent[1].y = 256.5f;
 	s->tent[1].z = (float)bc_map_floor_at_or_below(s->truth, 361, 256, 0) - 2.25f;
 	memset(st, 0, sizeof *st);
-	st->corridor = corridor;
+	st->kind = kind;
+	if (said && !bw_lay_said(s, said, st)) return 0;
 	for (t = 1; t <= 2; t++) {
 		st->cut_at[t - 1] = -1e9;
-		for (w = 0; w < 2; w++) bw_lay_one(s, t, w, st);
-		bw_lay_between(s, t, st);
+		for (w = 0; !said && w < 2; w++) bw_lay_one(s, t, w, st);
+		if (!said) bw_lay_between(s, t, st);
 		for (k = 0; built && k < st->ncell[t - 1][0]; k++) {
 			const int16_t *c = st->cell[t - 1][0][k];
 
@@ -321,6 +435,12 @@ static inline void bw_lay_kind(bs_sim *s, int built, int corridor, bw_stairs *st
 	s->intel_zone[0][0] = 256; s->intel_zone[0][1] = 256; s->intel_zone[0][2] = 256; s->intel_zone[0][3] = 256;
 	bs_intel_home(s, 0);
 	s->intel[1].x = 1e6f; s->intel[1].y = 1e6f; s->intel_holder[1] = -1;
+	return 1;
+}
+
+static inline void bw_lay_kind(bs_sim *s, int built, int kind, bw_stairs *st)
+{
+	bw_lay_from(s, built, kind, NULL, st);
 }
 
 static inline void bw_lay(bs_sim *s, int built, bw_stairs *st)
@@ -332,7 +452,7 @@ static inline void bw_lay(bs_sim *s, int built, bw_stairs *st)
  * said floors */
 static inline void bw_say_band(bs_sim *s, const char *name, int team, int which, const bw_stairs *st)
 {
-	static char t[16384];
+	static char t[1 << 16];
 	int i, len = snprintf(t, sizeof t, "blueprint.%s@%d=", name, team);
 
 	for (i = 0; i < st->ncell[team - 1][which] && len < (int)sizeof t - 40; i++) {
@@ -368,10 +488,10 @@ static inline void bw_settings(bs_sim *s, const bw_stairs *st)
  * nothing but the stair under it (weakest_stretch); -1 for none */
 static inline int bw_weakest(const bs_sim *s, int team, int which, const bw_stairs *st)
 {
-	int n = st->n[team - 1][which], i, best = 0, run = 0, from = 0, mid = -1, y = bw_row(st, which);
+	int n = st->n[team - 1][which], i, best = 0, run = 0, from = 0, mid = -1;
 
 	for (i = 1; i <= n; i++) {                  /* bottom first, as lib_stairs' steps */
-		int k = n - i, x = bw_step_x(team, k), z = 2 + k;
+		int k = n - i, x = bw_step(st, team, which, k)[0], y = bw_step(st, team, which, k)[1], z = bw_step(st, team, which, k)[2];
 
 		if (!bw_solid(s, x, y, z) || z + 2 >= bw_ground(s, x, y) || bw_ground(s, x - 1, y) <= z || bw_ground(s, x + 1, y) <= z ||
 		    bw_ground(s, x, y - 1) <= z || bw_ground(s, x, y + 1) <= z) {
@@ -396,7 +516,7 @@ static inline void bw_tell(bs_sim *s, bw_stairs *st)
 	for (team = 1; team <= 2; team++)
 		for (w = 0; w < 2; w++)
 			for (k = 0; k < st->n[team - 1][w]; k++) {
-				int there = bw_solid(s, bw_step_x(team, k), bw_row(st, w), 2 + k);
+				int there = bw_step_solid(s, st, team, w, k);
 
 				if (!there && st->seen[team - 1][w][k]) st->cut_at[team - 1] = s->time;
 				st->seen[team - 1][w][k] = (uint8_t)there;
@@ -412,7 +532,8 @@ static inline void bw_tell(bs_sim *s, bw_stairs *st)
 			widen |= !bw_solid(s, st->cell[t][2][k][0], st->cell[t][2][k][1], st->cell[t][2][k][2]);
 		bw_say(s, "place.stair_foot@%d=%.2f %.2f %.2f", team, foot[0] + 0.5, foot[1] + 0.5, foot[2] - 2.25);
 		if (top >= 0)
-			bw_say(s, "place.stair_top@%d=%.2f %.2f %.2f", team, bw_step_x(team, top) + 0.5, bw_row(st, w) + 0.5, 2 + top - 2.25);
+			bw_say(s, "place.stair_top@%d=%.2f %.2f %.2f", team, bw_step(st, team, w, top)[0] + 0.5,
+			       bw_step(st, team, w, top)[1] + 0.5, bw_step(st, team, w, top)[2] - 2.25);
 		else
 			bw_say(s, "place.stair_top@%d=%.2f %.2f %.2f", team, foot[0] + 0.5, foot[1] + 0.5, foot[2] - 2.25);
 		bw_say(s, "fact.stair_done@%d=%d", team, bw_whole(s, team, 0, st) || bw_whole(s, team, 1, st));
@@ -421,7 +542,8 @@ static inline void bw_tell(bs_sim *s, bw_stairs *st)
 		bw_say(s, "fact.widen@%d=%d", team, widen);
 		weak = bw_weakest(s, them, tw, st);
 		if (weak < 0) weak = st->n[them - 1][tw] - 1;
-		bw_say(s, "place.breach@%d=%.2f %.2f %.2f", team, bw_step_x(them, weak) + 0.5, bw_row(st, tw) + 0.5, 2 + weak + 0.5);
+		bw_say(s, "place.breach@%d=%.2f %.2f %.2f", team, bw_step(st, them, tw, weak)[0] + 0.5,
+		       bw_step(st, them, tw, weak)[1] + 0.5, bw_step(st, them, tw, weak)[2] + 0.5);
 		bw_say(s, "fact.breach@%d=%d", team, bw_built(s, them, tw, st) >= 3);
 	}
 	if (s->intel_holder[0] >= 0)
