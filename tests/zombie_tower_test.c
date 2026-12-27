@@ -11,6 +11,11 @@
  *   kept      the server keeps what he is on (its filter says no): the
  *             horde finds out, and does not dig at it for ever
  *   ground    a man on the ground is hit as before: dead in a few s
+ *   march     with nobody to go for, the horde goes into the sanctuary and
+ *             stays, through what players built round it, till it is lost;
+ *             a man in it is killed, and one it cannot get at loses it all
+ *             the same; it digs at next to nothing the server refuses; and
+ *             with no sanctuary told (the classic game) it seeks, as before
  *
  * One horde a scene here; many, with how long each took: tools/hordegames.c. */
 #include "zombie_scene.h"
@@ -126,6 +131,38 @@ static void ground(void)
 	CHECK(runner > 0.0 && runner < RUNNER_LIMIT);
 }
 
+/* the horde in the sanctuary by ARRIVED, and most of it still there from
+ * SETTLED to STOOD */
+enum { ARRIVED = 40, SETTLED = 45, STOOD = 90 };
+
+static void march(void)
+{
+	int i, man;
+
+	for (i = 0; i < ZS_HOMES_N; i++)
+		for (man = 0; man < 2; man++) {
+			bs_sim *s = zs_siege(&ZS_HOMES[i], ZS_HORDE, man, ZS_ALL, 1);
+			zs_stay r = zs_stand(s, ZS_HORDE, SETTLED, STOOD);
+
+			printf("the sanctuary, %s, %s: half in at %.1f s, %.1f of %d in it after, lost at %.1f s, %d digs refused\n",
+			       ZS_HOMES[i].name, man ? "a man" : "nobody", r.half, r.mean, ZS_HORDE, r.lost, r.kept);
+			CHECK(r.half >= 0.0 && r.half < ARRIVED);
+			CHECK(r.lost >= 0.0 && r.lost < STOOD);
+			CHECK(r.kept <= ZS_HORDE);
+			if (!man || !ZS_HOMES[i].roof) CHECK(r.mean > 0.6 * ZS_HORDE);
+			if (man && !ZS_HOMES[i].roof) CHECK(r.dead >= 0.0 && r.dead < ARRIVED);
+			bs_free(s);
+		}
+	{
+		bs_sim *s = zs_siege(&ZS_HOMES[0], ZS_HORDE, 0, ZS_UNTOLD, 1);
+		zs_stay r = zs_stand(s, ZS_HORDE, SETTLED, STOOD);
+
+		printf("no sanctuary told: %.1f of %d where it would be\n", r.mean, ZS_HORDE);
+		CHECK(r.mean < 0.3 * ZS_HORDE);
+		bs_free(s);
+	}
+}
+
 int main(void)
 {
 	reached();
@@ -135,6 +172,7 @@ int main(void)
 	safe("plateau, 6 high");
 	kept();
 	ground();
+	march();
 	printf("%d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;
 }

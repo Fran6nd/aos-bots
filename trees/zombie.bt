@@ -15,7 +15,13 @@
 # A zombie does not look for anybody: the server tells the engine that it
 # KNOWS (the setting `knows`, core/senses.h) where every living man is, as
 # he moves, whatever it faces, through walls and in the dark. So a man is in
-# sight or he is known, and there is no searching, no noise to go to.
+# sight or he is known, and there is no searching, no noise to go to. (On a
+# night they can hide in, only those are known who show themselves.)
+#
+# With nobody to go for -- all dead, or hidden -- it marches on what the
+# people defend, where the mode says there is such a thing (the place
+# @sanctuary: the game of waves), and stays in it: the horde wins by being
+# more in it than they are. The classic game says none, and it seeks.
 #
 # Digging is the mode's rule (zombie_dig): the server tells each zombie
 # whether its routes may cut through what is in the way (the setting
@@ -42,8 +48,26 @@ pick every=0.5 sticky=0.3 noise=0
 		do fight
 	option none distance enemy < 1000 x5      # a man alive, in sight or not (one option for both: one that
 		tree zombie_man                   # shows and hides at a roof's edge must not break off the digging)
-	option none always x0.1                   # nobody alive: toward the people's base
-		do seek
+	option none always x0.1                   # nobody known: into what the people defend
+		tree zombie_march
+
+# Nobody to go for. Into the sanctuary, where the mode has told of one --
+# through what was built round it, where it may dig -- and about in there:
+# the pick above looks again all the while, and goes for the first man to
+# show himself. With no way in, round about for a while, and tried again.
+# No such place: toward the people's base, as `seek` has it.
+tree zombie_march:
+select
+	seq
+		if knows @sanctuary
+		always
+			select
+				seq
+					do go_to @sanctuary 3
+					do look_around
+				limit 20
+					do seek
+	do seek
 
 # A man out of arm's reach: at him -- `fight` is a chase as direct as it gets,
 # and it never gives up (at the foot of a tower it strafes), so it is given
@@ -51,7 +75,9 @@ pick every=0.5 sticky=0.3 noise=0
 # walked or dug? `go_to` FAILS when the engine finds none, and a way dug up a
 # tower is a long one: after eight seconds, or with no way, what he is on is
 # felled, by who is near it. On the land itself nothing falls (`fell` FAILS):
-# the way is gone on with. With nothing to be done, at him again, and asked
+# the way is gone on with. With nothing to be done, into the sanctuary
+# under him, if there is one (what the map has in it cannot be cut, and the
+# game is won by being in it), for a while; then at him again, and asked
 # again.
 tree zombie_man:
 select
@@ -65,5 +91,9 @@ select
 		do fell enemy
 	limit 20
 		do go_to enemy 2
+	seq
+		if knows @sanctuary
+		if distance enemy < 12
+		do hold @sanctuary 20
 	limit 3
 		do fight
