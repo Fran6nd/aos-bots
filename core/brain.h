@@ -1,7 +1,7 @@
 /* brain.h -- The inside of the engine: one bot, and what all share
  * Copyright (C) 2026 Fran6nd. GPL-3.0-or-later; see LICENSE.
  *
- * PRIVATE to engine.c, skill_*.c and vocab.c (and to the tests that look
+ * PRIVATE to engine.c, settings.c, skill_*.c and vocab.c (and to the tests that look
  * inside). The host sees engine.h only.
  *
  * A bot's think, each time the server has written a new world:
@@ -592,8 +592,8 @@ struct bc_engine {
 	bc_splace places[BC_SPLACES_MAX];
 	bc_blueprints *blueprints;      /* structures to build (blueprint.h) */
 	bc_structures *structures;      /* prefabs a leader may order (blueprint.h) */
-	/* a setting too long for one record, arriving in pieces (engine.c,
-	 * SETTINGS: "+key#total=..."): what has come so far */
+	/* a setting too long for one record, arriving in pieces (settings.h:
+	 * "+key#total=..."): what has come so far */
 	struct {
 		char *buf;
 		size_t len, want;
@@ -640,13 +640,17 @@ int bc_fact_get(const bc_bot *b, const char *name, float *out);
 int bc_splace_get(const bc_bot *b, const char *name, bl_vec3 *out);
 /* "route 14/31 RUNJUMP", "planning" or "no route": for a log and a view */
 void bc_route_text(const bc_bot *b, char *out, size_t out_size);
-const char *bc_engine_setting(const bc_engine *e, const char *key);
 void bc_engine_log(bc_engine *e, int level, const char *fmt, ...);
 /* the search a bot was lent goes back */
 void bc_engine_search_release(bc_engine *e, bc_bot *b);
 /* A batch of jobs (engine.h, THE THINK'S WORK AS JOBS): to the host's
  * runner, or run here one after the other */
 void bc_engine_run(bc_engine *e, int kind, bc_job job, void *arg, int n);
+
+/* --- settings.c (settings.h: the settings, and how one is taken) ------- */
+
+/* what a setting was last set to, as text; NULL: never, or not one kept */
+const char *bc_engine_setting(const bc_engine *e, const char *key);
 
 static inline const bl_player *bc_me(const bc_bot *b) { return &b->e->w.players[b->pid]; }
 static inline float bc_frand(bc_bot *b) { return bc_rng_float(&b->rng); }

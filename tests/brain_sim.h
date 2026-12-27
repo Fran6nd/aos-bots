@@ -234,7 +234,7 @@ static inline void bs_sound(bs_sim *s, int pid, bl_vec3 pos, int kind)
 /* A SETTING, whatever its length, as lib_botlink sends one (push_setting):
  * one record carries under BL_RECORD_MAX bytes; a longer value goes in
  * pieces -- "+key#<total>=..." first, "+key=..." between, "+key!=..." last
- * -- which the engine puts together again (engine.c, part_add). (A value
+ * -- which the engine puts together again (settings.c, part_add). (A value
  * sent whole past the record's size was dropped without a word: a babel
  * stair's blueprint never reached the engine in the sim.) */
 static inline void bs_set(bs_sim *s, int pid, const char *text)

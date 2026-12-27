@@ -4,86 +4,8 @@
  * brain.h says how a think goes (decide / plan / act). This file holds
  * what is shared, applies what the server says, and runs that loop.
  *
- * SETTINGS (BL_EV_SET, "key=value"; for everybody, or one bot where
- * marked *):
- *   tree=<name>            * the tree to run ("default" when unset). A
- *                            value of several lines is the TEXT of trees
- *                            (bt.h), compiled on its own (with the items
- *                            and extras: it cannot refer to the built-in
- *                            files' trees) and kept beside them; the
- *                            first tree in it is the one run. FOR ONE
- *                            BOT the text is that bot's own (a gamemode's
- *                            NPC with a role of its own): compiled and
- *                            kept for it alone, replaced by its next
- *                            tree=, freed with the bot; an empty value
- *                            gives it back the world's tree. A text that
- *                            does not compile changes nothing and is said
- *                            with its line. Changing a tree in play stops
- *                            whatever action was RUNNING, once.
- *   traits=<trait>:<f>,... * every named trait's weight (persona.h) is
- *                            MULTIPLIED by f, on top of what each bot
- *                            rolled, within persona's range (0.2 to 3):
- *                            the bots keep their differences, the lot
- *                            leans. For everybody and for one bot the two
- *                            multiply. Empty clears. A name nobody knows
- *                            is said and left out.
- *   cull=voxlap|openspades   the server's floating-block personality
- *   archetypes=camper:2,pusher:3,...   the mix characters are drawn from
- *   archetype_table=<text>   the kinds of player as data (trees/
- *                            archetypes.txt, persona.h), over the built-in
- *   sight, fov, notice, memory, relay, board, noise_secs   the senses
- *   night.sight=0|1          the three rows of night sight (senses.h) hold
- *                            (0: a night world is seen as by day)
- *   night.cone=<degrees>     a lamp's cone, the whole angle (90)
- *   night.reach=<voxels>     and how far it lights (60)
- *   night.far=<voxels>       how far night vision sees a lit lamp (192)
- *   night_vision=0|1       * the bot sees by night as by day (senses.h)
- *   knows=0|1|shown        * the bot knows where every living enemy is, by
- *                            no eyes of its own; shown: only where those
- *                            are who show themselves, a lamp lit or a gun
- *                            firing (senses.h)
- *   level=<1-10>           * how good this bot is, changed in its life:
- *                            it stays who and where it is (a BOT event
- *                            with another level makes it anew)
- *   name=<text>            * what the server calls this bot: only for a
- *                            person reading a view of it (debug.c)
- *   edit=none|dig|build|all  * what a route may do to the map (none)
- *   spend=<n>                blocks a route may use (50)
- *   water=lethal|safe
- *   water.damage=<n>         health a second a wading body loses (0)
- *   built=T:k[.n],...        the blocks standing that team T built, for an
- *                            engine that came late: added to what it knows
- *                            (built_runs)
- *   zone=x0 y0 x1 y1 [nodig] [nobuild] [team N][; ...]   the rectangles
- *                            where routes do not edit (both, when neither
- *                            is said), for everybody or for team N's bots;
- *                            each set the whole list; zone=clear
- *   protect=x y z            a voxel the server will refuse to change
- *   blueprint.<name>=x y z; ...   a structure the team builds a part each
- *                            ("x y z floor": where a body climbs it)
- *                            (blueprint.h; name@team for a team's)
- *   leaders.per=<n>          leaders: one for every n of a team (5; 0:
- *                            no squads); every person leads, bots make up the rest
- *   plan.greed=<x>           how greedy a route search is (1.5; nav.h h_weight;
- *                            1: exact, and water searched as land is)
- *   plan.cap=<n>             expansions a search may take before the bot sets
- *                            off for the nearest place it found (8000; 0: none)
- *   plan.share=0|1           a team's bots going the same way share one search
- *                            (1; routes.h, the route board)
- *   plan.wait=walk|stand     what a bot does while its route is searched
- *                            (walk: on toward the goal)
- *   gaze=0|1                 1 (default): a travelling bot's head is its
- *                            own (skill_look.c). 0: it faces as it steers
- *   ping_takers=<n>          how many bots answer one ping (2)
- *   ping_radius=<voxels>     and from how far (40; aosbot's numbers)
- *   item.<name>=<count>    * what a bot holds ("inf": without end)
- *   item.<name>.tree=<text>  the item's own decision (below)
- *   item.<name>.guide=<secs> how long the aim stays on the man it was
- *                            used on (a guided thing follows the aim)
- *   item.<name>.blast=<blocks> how far from the point aimed at its use takes
- *                            blocks out (0: none; a rocket's crater 3)
- *   extra.<name>.tree=<text> a script's addition to every bot (below)
- *   anything else            is kept, for a tree's `if setting <key>`.
+ * SETTINGS (BL_EV_SET, "key=value"): settings.h lists them, settings.c
+ * holds them as a table.
  *
  * THE BRIDGE: what a server's script tells the trees, by names of its
  * own choosing. The engine knows none of them -- no gamemode, no item,
@@ -103,13 +25,6 @@
  *                            `knows @name` is false and going there
  *                            fails, as for any place there is none of.
  *   (and `do tell <name> ...` goes the other way: skill_misc.c, BL_AC_TELL)
- *
- * A VALUE TOO LONG FOR ONE RECORD (a tree's text: a record is under 1000
- * bytes) comes in pieces, each a record of its own: "+key#<total>=..."
- * first, "+key=..." for those between, and "+key!=..." last
- * (part_add). The whole is taken only if every piece came -- its length
- * is the total said -- and is else refused and said: a tree is never run
- * cut short. The most is 64 KiB.
  *
  * THE ITEMS TREE. The engine knows no item by name. Whoever defines an
  * item sends, with it, a fragment of tree saying when a bot should use
@@ -198,6 +113,7 @@
 
 #include "brain.h"
 #include "footing.h"
+#include "settings.h"
 #include "vocab.h"
 
 static const double DECIDE_PERIOD = 0.05;       /* about 20 a second */
@@ -234,16 +150,6 @@ bc_bot *bc_engine_bot(bc_engine *e, int pid)
 	if (pid < 0 || pid >= BL_MAX_PLAYERS || e->by_pid[pid] < 0)
 		return NULL;
 	return &e->bots[e->by_pid[pid]];
-}
-
-const char *bc_engine_setting(const bc_engine *e, const char *key)
-{
-	int i;
-
-	for (i = 0; i < e->nsettings; i++)
-		if (!strcmp(e->settings[i].key, key))
-			return e->settings[i].val;
-	return NULL;
 }
 
 void bc_engine_search_release(bc_engine *e, bc_bot *b)
@@ -835,11 +741,9 @@ int bc_engine_map(bc_engine *e, const uint8_t *vxl, size_t bytes, uint32_t map_s
 /* ====================================================================== */
 /* bots                                                                   */
 
-static void roll_persona(bc_engine *e, bc_bot *b);
-
 /* A new table of kinds: the mix said before read again over it (a mix
  * naming a kind it has not keeps the old table), every bot drawn again. */
-static int use_kinds(bc_engine *e, const bc_kinds *t)
+int bc_engine_use_kinds(bc_engine *e, const bc_kinds *t)
 {
 	float w[BC_KINDS_MAX];
 	int i;
@@ -852,7 +756,7 @@ static int use_kinds(bc_engine *e, const bc_kinds *t)
 	e->kinds = *t;
 	if (e->have_archetypes) memcpy(e->archetypes, w, sizeof w);
 	for (i = 0; i < e->max_bots; i++)
-		if (e->bots[i].used) roll_persona(e, &e->bots[i]);
+		if (e->bots[i].used) bc_engine_roll_persona(e, &e->bots[i]);
 	return 1;
 }
 
@@ -863,7 +767,7 @@ int bc_engine_kinds(bc_engine *e, const char *text, char *err, size_t err_size)
 	bc_kinds_builtin(&t);
 	if (!bc_kinds_parse(&t, text, err, err_size))
 		return 0;
-	if (!use_kinds(e, &t)) {
+	if (!bc_engine_use_kinds(e, &t)) {
 		snprintf(err, err_size, "archetypes=%s names a kind these have not", e->archetypes_text);
 		return 0;
 	}
@@ -909,7 +813,7 @@ const char *bc_engine_kind_name(const bc_engine *e, int kind)
 	return kind >= 0 && kind < e->kinds.n ? e->kinds.k[kind].name : "?";
 }
 
-static void roll_persona(bc_engine *e, bc_bot *b)
+void bc_engine_roll_persona(bc_engine *e, bc_bot *b)
 {
 	bc_rng r;
 
@@ -928,41 +832,6 @@ static void roll_persona(bc_engine *e, bc_bot *b)
 			if (b->trait_mul[t] > 0.0f) v *= b->trait_mul[t];
 			b->persona.trait[t] = v < 0.2f ? 0.2f : v > 3.0f ? 3.0f : v;
 		}
-	}
-}
-
-/* "aggression:2,caution:0.5" into factors (0: not named). Names nobody
- * knows are said and left out. */
-static void parse_traits(bc_engine *e, const char *val, float *mul)
-{
-	const char *q = val;
-	int t;
-
-	for (t = 0; t < BC_T_COUNT; t++)
-		mul[t] = 0.0f;
-	while (*q) {
-		char name[32];
-		size_t n = 0;
-		float f = 1.0f;
-
-		while (*q == ' ' || *q == ',') q++;
-		while (*q && *q != ':' && *q != ',' && n + 1 < sizeof name) name[n++] = *q++;
-		name[n] = 0;
-		while (n && name[n - 1] == ' ') name[--n] = 0;
-		if (*q == ':') {
-			char *end;
-
-			f = (float)strtod(q + 1, &end);
-			q = end;
-		}
-		while (*q && *q != ',') q++;
-		if (!n)
-			continue;
-		t = bc_trait_by_name(name);
-		if (t <= 0 || !(f > 0.0f))
-			bc_engine_log(e, 2, "traits=: %s: %s", name, t <= 0 ? "no trait of that name" : "its factor must be over 0");
-		else
-			mul[t] = f;
 	}
 }
 
@@ -1103,7 +972,7 @@ static void ev_bot(bc_engine *e, int pid, const bl_ev_bot *ev)
 		b->amb.spot = b->amb.avoid = b->amb.held = -1;
 	}
 	bc_rng_seed(&b->rng, b->seed, 0x62726169);
-	roll_persona(e, b);
+	bc_engine_roll_persona(e, b);
 	bot_bind(e, b);
 	bc_engine_log(e, 1, "bot #%d: %s, level %d", pid, bc_engine_kind_name(e, b->persona.archetype), b->level);
 }
@@ -1125,26 +994,9 @@ static void ev_unbot(bc_engine *e, int pid)
 }
 
 /* ====================================================================== */
-/* settings                                                               */
+/* what the settings (settings.c) ask of the trees                        */
 
-static void keep_setting(bc_engine *e, const char *key, const char *val)
-{
-	int i;
-
-	if (strlen(key) >= sizeof e->settings[0].key)
-		return;
-	for (i = 0; i < e->nsettings && strcmp(e->settings[i].key, key); i++)
-		;
-	if (i == e->nsettings) {
-		if (i == BC_SETTINGS_MAX)
-			return;
-		e->nsettings++;
-		strcpy(e->settings[i].key, key);
-	}
-	snprintf(e->settings[i].val, sizeof e->settings[i].val, "%s", val);
-}
-
-static void set_item(bc_engine *e, bc_bot *only, const char *key, const char *val, int extra)
+void bc_engine_set_item(bc_engine *e, bc_bot *only, const char *key, const char *val, int extra)
 {
 	char name[16];
 	const char *dot = strchr(key, '.');
@@ -1199,7 +1051,7 @@ static void set_item(bc_engine *e, bc_bot *only, const char *key, const char *va
 	}
 }
 
-static void set_tree(bc_engine *e, bc_bot *b, const char *val)
+void bc_engine_set_tree(bc_engine *e, bc_bot *b, const char *val)
 {
 	char name[BT_NAME_MAX] = "";
 
@@ -1313,7 +1165,7 @@ static int bridge_name_ok(const char *name, int world)
 }
 
 /* fact.<name>=<number>, for everybody or for one bot; empty: forgotten */
-static void set_fact(bc_engine *e, bc_bot *b, const char *name, const char *val)
+void bc_bridge_fact(bc_engine *e, bc_bot *b, const char *name, const char *val)
 {
 	bc_fact *t = b ? b->facts : e->facts, *slot = NULL;
 	int n = b ? BC_BOT_FACTS_MAX : BC_FACTS_MAX, i;
@@ -1346,7 +1198,7 @@ static void set_fact(bc_engine *e, bc_bot *b, const char *name, const char *val)
 }
 
 /* place.<name>="x y z" or "pid <n>", for everybody or for one bot; empty: forgotten */
-static void set_splace(bc_engine *e, bc_bot *b, const char *name, const char *val)
+void bc_bridge_place(bc_engine *e, bc_bot *b, const char *name, const char *val)
 {
 	bc_splace *t = b ? b->places : e->places, *slot = NULL;
 	int n = b ? BC_BOT_SPLACES_MAX : BC_SPLACES_MAX, i, pid = -1;
@@ -1431,328 +1283,6 @@ int bc_splace_get(const bc_bot *b, const char *name, bl_vec3 *out)
 		*out = p->pos;
 	}
 	return 1;
-}
-
-static void ev_set(bc_engine *e, int pid, const char *text);
-
-/* A piece of a setting too long for one record (its `+` taken off):
- * "key#total=first piece", "key=next piece" as often as needed, and
- * "key!=last piece". The whole is applied only when its length is the
- * total said: a piece lost, pieces of another setting or for another
- * bot coming in between, an end with no beginning -- refused and said. */
-enum { PART_MAX = 1 << 16 };
-
-static void part_add(bc_engine *e, int pid, const char *text)
-{
-	const char *eq = strchr(text, '='), *mark;
-	char key[64];
-	size_t n, kn;
-	int first, last;
-
-	if (!eq || eq == text)
-		return;
-	mark = eq;
-	while (mark > text && mark[-1] != '#' && mark[-1] != '!' && mark[-1] >= '0' && mark[-1] <= '9') mark--;
-	first = mark > text && mark[-1] == '#';
-	last = eq[-1] == '!';
-	kn = (size_t)((first ? mark : eq) - text) - (size_t)(first || last);
-	if (kn == 0 || kn >= sizeof key)
-		return;
-	memcpy(key, text, kn);
-	key[kn] = 0;
-	if (!e->part.buf && !(e->part.buf = malloc(PART_MAX + sizeof key + 2)))
-		return;
-	if (first) {                /* it says how long the whole is */
-		if (e->part.active && !e->part.bad)
-			bc_engine_log(e, 2, "%s=: a long value was cut short (%d of %d bytes came): ignored", e->part.key,
-			              (int)e->part.len, (int)e->part.want);
-		e->part.active = 1;
-		e->part.bad = 0;
-		e->part.pid = pid;
-		e->part.len = 0;
-		e->part.want = (size_t)strtoul(mark, NULL, 10);
-		strcpy(e->part.key, key);
-		if (e->part.want > PART_MAX) {
-			bc_engine_log(e, 2, "%s=: %d bytes is too long a value (the most is %d): ignored", key, (int)e->part.want, PART_MAX);
-			e->part.bad = 1;
-		}
-	} else if (!e->part.active || e->part.pid != pid || strcmp(e->part.key, key)) {
-		if (last)
-			bc_engine_log(e, 2, "%s=: the end of a long value came without its beginning: ignored", key);
-		return;
-	}
-	n = strlen(eq + 1);
-	if (!e->part.bad && e->part.len + n <= e->part.want) {
-		size_t head = strlen(e->part.key) + 1;
-
-		if (e->part.len == 0)
-			snprintf(e->part.buf, sizeof key + 2, "%s=", e->part.key);
-		memcpy(e->part.buf + head + e->part.len, eq + 1, n + 1);
-		e->part.len += n;
-	} else if (!e->part.bad) {
-		e->part.len += n;       /* more than it said: counted, and refused below */
-	}
-	if (!last)
-		return;
-	e->part.active = 0;
-	if (e->part.bad)
-		return;
-	if (e->part.len != e->part.want) {
-		bc_engine_log(e, 2, "%s=: a long value was cut short (%d of %d bytes came): ignored", e->part.key,
-		              (int)e->part.len, (int)e->part.want);
-		return;
-	}
-	ev_set(e, pid, e->part.buf);
-}
-
-/* WHO BUILT WHAT, FOR AN ENGINE THAT CAME LATE (lib_botlink, resync): the
- * blocks standing that players built, as lib_block_filter keeps them,
- * "T:k[.n],k[.n],..." -- team T built the n voxels (1 unsaid) from k on,
- * k = x + 512 y + 262144 z, one after another. Each setting adds to the record
- * (the map clears it); as many as it takes, each one record long. */
-static void built_runs(bc_engine *e, const char *val)
-{
-	char *end;
-	long team = strtol(val, &end, 10);
-	const char *r = end;
-
-	if ((team != 1 && team != 2) || *r != ':')
-		return;
-	r++;
-	while (*r) {
-		long k = strtol(r, &end, 10), n = 1, i;
-
-		if (end == r || k < 0)
-			return;
-		r = end;
-		if (*r == '.') {
-			n = strtol(r + 1, &end, 10);
-			if (end == r + 1 || n < 1)
-				return;
-			r = end;
-		}
-		for (i = 0; i < n; i++) {
-			long v = k + i;
-			int x = (int)(v % 512), y = (int)(v / 512 % 512), z = (int)(v / 262144);
-
-			if (z < BC_MAP_Z)
-				bc_built_set(e->built, x, y, z, (int)team);
-		}
-		if (*r == ',')
-			r++;
-		else if (*r)
-			return;
-	}
-}
-
-static void ev_set(bc_engine *e, int pid, const char *text)
-{
-	char key[64];
-	const char *eq, *val;
-	bc_bot *b = pid == BL_NO_PLAYER ? NULL : bc_engine_bot(e, pid);
-	size_t n;
-	int i;
-
-	if (text[0] == '+') {
-		part_add(e, pid, text + 1);
-		return;
-	}
-	eq = strchr(text, '=');
-
-	if (!eq || eq == text || (size_t)(eq - text) >= sizeof key)
-		return;
-	if (pid != BL_NO_PLAYER && !b)
-		return;
-	n = (size_t)(eq - text);
-	memcpy(key, text, n);
-	key[n] = 0;
-	val = eq + 1;
-	if (!strncmp(key, "item.", 5)) {
-		set_item(e, b, key + 5, val, 0);
-		return;
-	}
-	if (!strncmp(key, "extra.", 6)) {
-		if (!b) set_item(e, NULL, key + 6, val, 1);
-		return;
-	}
-	if (!strncmp(key, "fact.", 5)) {
-		set_fact(e, b, key + 5, val);
-		return;
-	}
-	if (!strncmp(key, "place.", 6)) {
-		set_splace(e, b, key + 6, val);
-		return;
-	}
-	if (!strncmp(key, "blueprint.", 10) && !b) {
-		/* a structure to build (blueprint.h): the world's, or a team's */
-		char err[120];
-
-		if (!e->blueprints || !bc_blueprint_set(e->blueprints, key + 10, val, err, sizeof err))
-			bc_engine_log(e, 2, "blueprint.%.30s: %s: ignored", key + 10, e->blueprints ? err : "no memory");
-		return;
-	}
-	if (!strcmp(key, "tree")) {
-		set_tree(e, b, val);
-		return;
-	}
-	if (!strcmp(key, "edit")) {
-		int v = !strcmp(val, "dig") ? 1 : !strcmp(val, "build") ? 2 : !strcmp(val, "all") ? 3 : 0;
-
-		if (b) b->edit = (int8_t)v;
-		else { e->may_dig = v & 1; e->may_build = (v >> 1) & 1; }
-		memset(e->unreach, 0, sizeof e->unreach);   /* what had no way may have one now */
-		return;
-	}
-	if (!strcmp(key, "traits")) {
-		if (b) parse_traits(e, val, b->trait_mul);
-		else parse_traits(e, val, e->trait_mul);
-		for (i = 0; i < e->max_bots; i++)
-			if (e->bots[i].used && (!b || b == &e->bots[i]))
-				roll_persona(e, &e->bots[i]);
-		return;
-	}
-	if (!strcmp(key, "name")) {
-		if (b) snprintf(b->name, sizeof b->name, "%s", val);
-		return;
-	}
-	if (!strcmp(key, "level")) {
-		/* only the level's numbers are others: aim.h's table is read
-		 * into the bot's aim when it is made, so it is read again; the
-		 * rest ask b->level as they go */
-		if (b) {
-			int l = atoi(val);
-
-			b->level = (uint8_t)(l < 1 ? 1 : l > 10 ? 10 : l);
-			b->persona.level = b->level;
-			if (b->aim.init)
-				bc_aim_set_level(&b->aim.tune, b->level);
-		}
-		return;
-	}
-	if (!strcmp(key, "night_vision")) {
-		for (i = 0; i < e->max_bots; i++)
-			if (e->bots[i].used && (!b || b == &e->bots[i]))
-				e->bots[i].night_vision = atoi(val) != 0;
-		return;
-	}
-	if (!strcmp(key, "knows")) {
-		for (i = 0; i < e->max_bots; i++)
-			if (e->bots[i].used && (!b || b == &e->bots[i]))
-				e->bots[i].knows = !strcmp(val, "shown") ? 2 : atoi(val) != 0;
-		return;
-	}
-	if (b)
-		return;                 /* the rest are for everybody */
-	if (!strcmp(key, "cull")) {
-		e->cull_personality = !strcmp(val, "voxlap") ? BC_CULL_VOXLAP : BC_CULL_OPENSPADES;
-		e->map->cull_personality = e->cull_personality;
-	} else if (!strcmp(key, "archetypes")) {
-		float w[BC_KINDS_MAX];
-
-		if (strlen(val) >= sizeof e->archetypes_text || !bc_kinds_weights(&e->kinds, val, w)) {
-			bc_engine_log(e, 2, "archetypes=%s: a name nobody knows", val);
-			return;
-		}
-		snprintf(e->archetypes_text, sizeof e->archetypes_text, "%s", val);
-		memcpy(e->archetypes, w, sizeof w);
-		e->have_archetypes = val[0] != 0;
-		for (i = 0; i < e->max_bots; i++)
-			if (e->bots[i].used) roll_persona(e, &e->bots[i]);
-	} else if (!strcmp(key, "archetype_table")) {
-		/* the kinds of player as data, from a script: read over the files' */
-		bc_kinds t = e->kinds_base;
-		char err[160];
-
-		if (!bc_kinds_parse(&t, val, err, sizeof err))
-			bc_engine_log(e, 2, "archetype_table: %s: the kinds stay as they were", err);
-		else
-			use_kinds(e, &t);
-	} else if (bc_sense_cfg_set(&e->sense, key, (float)atof(val))) {
-		;
-	} else if (!strcmp(key, "spend")) {
-		e->spend = atoi(val);
-	} else if (!strcmp(key, "water")) {
-		e->water_lethal = !strcmp(val, "lethal");
-		memset(e->unreach, 0, sizeof e->unreach);
-	} else if (!strcmp(key, "fire")) {
-		e->hold_fire = !strcmp(val, "hold");
-	} else if (!strcmp(key, "water.damage")) {
-		e->water_damage = (float)atof(val);
-		if (!(e->water_damage > 0.0f)) e->water_damage = 0.0f;
-		memset(e->unreach, 0, sizeof e->unreach);
-	} else if (!strcmp(key, "leaders.per")) {
-		e->lead_per = atoi(val);
-		e->lead_at = 0.0;
-	} else if (!strcmp(key, "plan.greed")) {
-		e->plan_greed = (float)atof(val);
-	} else if (!strcmp(key, "plan.cap")) {
-		e->plan_cap = atoi(val);
-	} else if (!strcmp(key, "plan.wait")) {
-		e->plan_stand = !strcmp(val, "stand");
-	} else if (!strcmp(key, "plan.share")) {
-		e->plan_share = (uint8_t)(atoi(val) != 0);
-	} else if (!strcmp(key, "gaze")) {
-		e->gaze_off = !atoi(val);
-	} else if (!strcmp(key, "ping_takers")) {
-		e->ping_takers = atoi(val);
-	} else if (!strcmp(key, "ping_radius")) {
-		e->ping_radius = (float)atof(val);
-	} else if (!strcmp(key, "built")) {
-		built_runs(e, val);
-	} else if (!strcmp(key, "zone")) {
-		/* the whole list, each set: rectangles separated by ";" (one
-		 * setting a key: what lib_botlink keeps and sends again to an
-		 * engine that comes back is all of it) */
-		const char *r = val;
-
-		e->nzones = 0;
-		while (r && *r && strcmp(r, "clear")) {
-			int x0, y0, x1, y1;
-			const char *end = strchr(r, ';');
-			char one[96];
-			size_t len = end ? (size_t)(end - r) : strlen(r);
-
-			if (len >= sizeof one) len = sizeof one - 1;
-			memcpy(one, r, len);
-			one[len] = 0;
-			if (sscanf(one, "%d %d %d %d", &x0, &y0, &x1, &y1) == 4 && e->nzones < BC_ZONES_MAX) {
-				bc_nav_zone *z = &e->zones[e->nzones++];
-				int nd = strstr(one, "nodig") != NULL, nb = strstr(one, "nobuild") != NULL, team = 0;
-				const char *t = strstr(one, "team ");
-
-				if (t) team = atoi(t + 5);
-				memset(z, 0, sizeof *z);
-				z->team = (uint8_t)(team == 1 || team == 2 ? team : 0);
-				z->x0 = (int16_t)(x0 < x1 ? x0 : x1); z->x1 = (int16_t)(x0 < x1 ? x1 : x0);
-				z->y0 = (int16_t)(y0 < y1 ? y0 : y1); z->y1 = (int16_t)(y0 < y1 ? y1 : y0);
-				z->z0 = 0; z->z1 = 63;
-				{
-					const char *zs = strstr(one, " z ");
-					int z0, z1;
-
-					if (zs && sscanf(zs + 3, "%d %d", &z0, &z1) == 2) {
-						z->z0 = (int8_t)(z0 < z1 ? z0 : z1);
-						z->z1 = (int8_t)(z0 < z1 ? z1 : z0);
-					}
-				}
-				z->no_dig = (uint8_t)(nd || !nb);
-				z->no_build = (uint8_t)(nb || !nd);
-			} else {
-				bc_engine_log(e, 2, "zone: \"%.60s\" is not \"x0 y0 x1 y1 [z z0 z1] [nodig] [nobuild] [team N]\" (or no room, %d at most): ignored", one, BC_ZONES_MAX);
-			}
-			r = end ? end + 1 : NULL;
-			while (r && *r == ' ') r++;
-		}
-	} else if (!strcmp(key, "protect")) {
-		int x, y, z;
-
-		if (sscanf(val, "%d %d %d", &x, &y, &z) == 3)
-			bc_nav_protect_add(&e->protect, x, y, z);
-	} else if (!bc_engine_setting(e, key)) {
-		/* not the engine's: a gamemode's own, for its tree to read */
-		bc_engine_log(e, 1, "setting %s: not one the engine knows; kept for a tree's `if setting %s`", key, key);
-	}
-	keep_setting(e, key, val);
 }
 
 /* ====================================================================== */
@@ -2121,7 +1651,7 @@ void bc_engine_event(bc_engine *e, const bl_record *rec)
 		if (n == 0 || n >= sizeof text) break;
 		memcpy(text, pl, n);
 		text[n] = 0;
-		ev_set(e, pid, text);
+		bc_settings_event(e, pid, text);
 		break;
 	}
 	case BL_EV_ORDER: {
