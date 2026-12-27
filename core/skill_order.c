@@ -91,6 +91,31 @@ enum { STAIR_TURN = 8 };            /* a turn is worth a foot eight columns furt
 
 typedef struct { int16_t x, y; int8_t k, dir, turns, pad_; int32_t parent; } stair_node;
 
+/* a prefab's voxels at most (a model's whole volume), over a stair's */
+enum { ORDER_CELLS = BC_KV6_SIDE_MAX * BC_KV6_SIDE_MAX * BC_KV6_SIDE_MAX, STAIR_CELLS = 2 * STAIR_STEPS_MAX };
+
+/* what an order is laid out with, the engine's (bc_stairs_size): used
+ * within a call, one order at a time (a ping's event, or DECIDE) */
+struct bc_stairs {
+	/* stair_from: the steps looked at, and which places were */
+	stair_node node[STAIR_NODES];
+	uint8_t seen[STAIR_W * STAIR_W * STAIR_STEPS_MAX];
+	bc_bp_cell run[STAIR_CELLS];
+	/* bc_floor_sides: the floor walked over */
+	stair_top floor[SIDES_W * SIDES_W];
+	uint8_t walked[SIDES_W * SIDES_W];
+	/* stair_to: the top steps to try */
+	stair_top tops[STAIR_SIDES], rtops[STAIR_SIDES];
+	/* bc_order_build: the order's voxels. (Far more than most models have:
+	 * the pages none has written to cost nothing) */
+	bc_bp_cell cells[ORDER_CELLS];
+};
+
+size_t bc_stairs_size(void)
+{
+	return sizeof(struct bc_stairs);
+}
+
 /* step k of the way ending at node i (going back up its parents) is not
  * in column (x, y) within four voxels over z: a body there would knock its
  * head on it */
@@ -127,20 +152,19 @@ static int stair_foot(const bc_map *m, int x, int y, int z, float ax, float ay, 
  * (ax, ay) on the floor az: its cells, bottom first, into out; how many
  * (0: none) */
 static int stair_from(const bc_engine *e, int team, const stair_top *tops, int n, float ax, float ay, int az,
-                      bc_bp_cell *out, bc_bp_cell *run, int max)
+                      bc_bp_cell *out, int max)
 {
 	static const int S[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 	const bc_map *m = e->map;
-	stair_node *nd = malloc((size_t)STAIR_NODES * sizeof *nd);
-	uint8_t *seen = malloc((size_t)STAIR_W * STAIR_W * STAIR_STEPS_MAX);
+	stair_node *nd = e->stairs->node;
+	uint8_t *seen = e->stairs->seen;
+	bc_bp_cell *run = e->stairs->run;
 	int t, got = 0, best = -1, hx = (int)floorf(ax), hy = (int)floorf(ay), spent = 0;
 
-	if (!nd || !seen)
-		goto done;
 	for (t = 0; t < n && t < STAIR_TOPS && spent < STAIR_SPENT && !(got > 0 && best < 4096); t++) {
 		int sx = tops[t].x, sy = tops[t].y, sz = tops[t].z, head = 0, nn = 1, foot = -1, fsc = -1;
 
-		memset(seen, 0, (size_t)STAIR_W * STAIR_W * STAIR_STEPS_MAX);
+		memset(seen, 0, sizeof e->stairs->seen);
 		nd[0].x = (int16_t)sx; nd[0].y = (int16_t)sy; nd[0].k = 0; nd[0].dir = -1; nd[0].turns = 0; nd[0].parent = -1;
 		seen[STAIR_R * STAIR_W + STAIR_R] = 1;
 		while (head < nn) {
@@ -217,9 +241,6 @@ static int stair_from(const bc_engine *e, int team, const stair_top *tops, int n
 	/* bottom first: the last laid out is the lowest; a step's riser before it */
 	for (t = 0; t < got; t++)
 		out[t] = run[got - 1 - t];
-done:
-	free(nd);
-	free(seen);
 	return got;
 }
 
@@ -254,14 +275,13 @@ void bc_floor_sides(const bc_engine *e, int team, int hx, int hy, int tz, float 
 {
 	static const int S[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 	const bc_map *m = e->map;
-	uint8_t *seen = calloc((size_t)SIDES_W * SIDES_W, 1);
-	stair_top *q = malloc((size_t)SIDES_W * SIDES_W * sizeof *q);
+	uint8_t *seen = e->stairs->walked;
+	stair_top *q = e->stairs->floor;
 	int head = 0, nq = 0, s;
 
-	if (seen && q) {
-		q[nq].x = (int16_t)hx; q[nq].y = (int16_t)hy; q[nq].z = (int16_t)tz; q[nq].d = 0; nq++;
-		seen[STAIR_REACH * SIDES_W + STAIR_REACH] = 1;
-	}
+	memset(seen, 0, sizeof e->stairs->walked);
+	q[nq].x = (int16_t)hx; q[nq].y = (int16_t)hy; q[nq].z = (int16_t)tz; q[nq].d = 0; nq++;
+	seen[STAIR_REACH * SIDES_W + STAIR_REACH] = 1;
 	while (head < nq) {
 		stair_top f = q[head++];
 
@@ -283,8 +303,6 @@ void bc_floor_sides(const bc_engine *e, int team, int hx, int hy, int tz, float 
 			}
 		}
 	}
-	free(seen);
-	free(q);
 }
 
 /* The stair from him -- at (ax, ay), on the floor az -- to the spot (hx,
@@ -302,27 +320,25 @@ void bc_floor_sides(const bc_engine *e, int team, int hx, int hy, int tz, float 
  *      babel's platform), TO REACH IT: a voxel under the floor's level
  *      beside its edge, the step up onto it.
  * *joined: the voxel the top step meets face to face (1, 2), or the
- * floor's edge it is a step under (3); *reach: 1 for 3. */
+ * floor's edge it is a step under (3); *reach: 1 for 3. At most max cells,
+ * STAIR_CELLS or fewer. */
 static int stair_to(const bc_engine *e, int team, int hx, int hy, int hz, int fx, int fy, float ax, float ay, int az,
                     bc_bp_cell *out, int max, int *reach, bc_nav_node *joined)
 {
 	static const int S[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 	const bc_map *m = e->map;
-	stair_top *tops = malloc(STAIR_SIDES * sizeof *tops), *rtops = malloc(STAIR_SIDES * sizeof *rtops);
-	bc_bp_cell *run = malloc((size_t)max * sizeof *run);
+	stair_top *tops = e->stairs->tops, *rtops = e->stairs->rtops;
 	int ntops = 0, nr = 0, n = 0, s, tz = hz;
 
 	*reach = 0;
 	joined->x = (int16_t)hx; joined->y = (int16_t)hy; joined->z = (int16_t)hz;
-	if (!tops || !rtops || !run)
-		goto done;
 	/* 1. beside the spot */
 	for (s = 0; s < 4; s++)
 		if (top_room(e, team, hx + S[s][0], hy + S[s][1], hz))
 			top_add(tops, &ntops, hx + S[s][0], hy + S[s][1], hz, S[s][0] == fx && S[s][1] == fy ? 0 : 1, ax, ay);
 	qsort(tops, (size_t)ntops, sizeof *tops, top_order);
-	if ((n = stair_from(e, team, tops, ntops, ax, ay, az, out, run, max)) > 0)
-		goto done;
+	if ((n = stair_from(e, team, tops, ntops, ax, ay, az, out, max)) > 0)
+		return n;
 	/* the floor over the spot: beside each of its places, open air: a top
 	 * step there (2), else one a voxel under it (3) */
 	ntops = 0;
@@ -331,8 +347,8 @@ static int stair_to(const bc_engine *e, int team, int hx, int hy, int hz, int fx
 	bc_floor_sides(e, team, hx, hy, tz, ax, ay, tops, &ntops, rtops, &nr);
 	qsort(tops, (size_t)ntops, sizeof *tops, top_order);
 	qsort(rtops, (size_t)nr, sizeof *rtops, top_order);
-	if ((n = stair_from(e, team, tops, ntops, ax, ay, az, out, run, max)) <= 0) {
-		n = stair_from(e, team, rtops, nr, ax, ay, az, out, run, max);
+	if ((n = stair_from(e, team, tops, ntops, ax, ay, az, out, max)) <= 0) {
+		n = stair_from(e, team, rtops, nr, ax, ay, az, out, max);
 		*reach = n > 0;
 	}
 	if (n > 0) {
@@ -345,10 +361,6 @@ static int stair_to(const bc_engine *e, int team, int hx, int hy, int hz, int fx
 				break;
 			}
 	}
-done:
-	free(tops);
-	free(rtops);
-	free(run);
 	return n;
 }
 
@@ -436,17 +448,14 @@ int bc_floor_under(const bc_map *m, bl_vec3 p, int *x, int *y, int *z)
 
 int bc_order_build(bc_engine *e, int leader, const char *structure, int x, int y, int z, bl_vec3 look)
 {
-	bc_bp_cell *cells;
+	bc_bp_cell *cells = e->stairs->cells;
 	const bc_kv6 *m = e->structures ? bc_structure_get(e->structures, structure) : NULL;
 	const bl_player *p = &e->w.players[leader];
 	char name[32], err[96];
-	int stairs = !strcmp(structure, "stairs"), quarter, n, k, kept, max, reach = 0;
+	int stairs = !strcmp(structure, "stairs"), quarter, n, k, kept, reach = 0;
 	bc_nav_node joined = { 0, 0, 0 };
 
 	if ((!m && !stairs) || !e->have_map || !e->blueprints || !bc_is_leader(e, leader) || !bc_map_in(x, y, z))
-		return 0;
-	max = m ? m->n : STAIR_STEPS_MAX * 2;
-	if (!(cells = malloc((size_t)max * sizeof *cells)))
 		return 0;
 	if (stairs) {
 		/* the floor he stands on: below the spot, or nothing to climb */
@@ -458,14 +467,13 @@ int bc_order_build(bc_engine *e, int leader, const char *structure, int x, int y
 
 		if (feet <= z) {
 			bc_engine_log(e, 1, "order of #%d: stairs to %d %d %d: nothing to climb, he stands as high", leader, x, y, z);
-			free(cells);
 			return 0;
 		}
-		n = stair_to(e, p->team, x, y, z, fx, fy, p->pos.x, p->pos.y, feet, cells, max, &reach, &joined);
+		n = stair_to(e, p->team, x, y, z, fx, fy, p->pos.x, p->pos.y, feet, cells, STAIR_CELLS, &reach, &joined);
 	} else {
 		/* his side: the quarter nearest the way back to him (against his look) */
 		quarter = fabsf(look.x) > fabsf(look.y) ? (look.x > 0.0f ? 1 : 3) : (look.y > 0.0f ? 2 : 0);
-		n = bc_structure_cells(m, x, y, z, quarter, cells, m->n);
+		n = bc_structure_cells(m, x, y, z, quarter, cells, ORDER_CELLS);
 	}
 	/* what the server would refuse him is no part of it: where his team
 	 * may not build (the zones a script set: the filter's), and what is
@@ -478,7 +486,6 @@ int bc_order_build(bc_engine *e, int leader, const char *structure, int x, int y
 	if (n <= 0 || !bc_blueprint_put(e->blueprints, name, cells, n, err, sizeof err)) {
 		bc_engine_log(e, 1, "order of #%d: %s to %d %d %d: %s", leader, structure, x, y, z,
 		              n > 0 ? err : stairs ? "no room for a stair up to it from his side" : "none of it may be built there");
-		free(cells);
 		return 0;
 	}
 	if (stairs)
@@ -487,7 +494,6 @@ int bc_order_build(bc_engine *e, int leader, const char *structure, int x, int y
 		              cells[n - 1].x, cells[n - 1].y, cells[n - 1].z, cells[0].x, cells[0].y, cells[0].z, n);
 	else
 		bc_engine_log(e, 1, "order of #%d: %s at %d %d %d, %d voxels", leader, structure, x, y, z, n);
-	free(cells);
 	return 1;
 }
 
