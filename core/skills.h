@@ -194,6 +194,7 @@ bt_status bc_throw_at(void *bot, bl_vec3 mark, int crater);
 int bc_item_use_at(void *bot, const char *name, bl_vec3 p);
 bt_status bc_do_build_perch(void *bot, const bt_args *a, float dt);
 bt_status bc_do_bridge_to(void *bot, const bt_args *a, float dt);
+bt_status bc_do_join(void *bot, const bt_args *a, float dt);
 void bc_do_build_stop(void *bot, const bt_args *a);
 /* skill_objective.c */
 bt_status bc_do_fetch(void *bot, const bt_args *a, float dt);

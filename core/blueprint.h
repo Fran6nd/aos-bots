@@ -29,7 +29,7 @@
 
 #include "kv6.h"
 
-enum { BC_BLUEPRINTS_MAX = 16, BC_BLUEPRINT_NAME = 24, BC_BLUEPRINT_CELLS_MAX = 8192, BC_STRUCTURES_MAX = 16 };
+enum { BC_BLUEPRINTS_MAX = 24, BC_BLUEPRINT_NAME = 24, BC_BLUEPRINT_CELLS_MAX = 8192, BC_STRUCTURES_MAX = 16 };
 #define BC_BP_RGB 0x01000000u    /* a cell's rgb says a colour */
 
 typedef struct bc_bp_cell {

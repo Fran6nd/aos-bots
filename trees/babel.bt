@@ -28,7 +28,8 @@
 #   fact widen   1 while there is a part of the second row to put
 # The stair is LINKED by the bots themselves (`brace stair`): where a cut
 # would drop the most, a block line from the ground up beside the middle
-# of what would fall.
+# of what would fall; and JOINED (`join stair`): a walkway across to the
+# second stair, to a cliff, to a bridge.
 #   fact breach      1 when the other team's stair is worth breaking
 # and sends edit=dig (routes dig; the stair is built, as a structure),
 # and these only when engine bots are playing. Who carries the intel the engine reads from the world:
@@ -142,6 +143,8 @@ select
 			do fetch
 		option none their_intel_dropped x4
 			do fetch
+		option none always x2.5               # joined to what stands near, by a walkway
+			tree babel_join
 		option none fact widen x2             # the second row, a part at a time
 			do build_part widen
 		option none always x0.5               # links where a cut would drop the most; none worth it: on the platform's edge over their side
@@ -162,8 +165,18 @@ select
 	seq
 		if fact widen
 		do build_part widen
+	tree babel_join
 	do brace stair
 	do guard @stair_top 5
+
+# The team's stairs joined to what stands near them by a walkway men
+# cross: one to the other, to a cliff, to a bridge somebody laid (the
+# owner: "consolidating should bridge as well existing stairs with
+# bridges"). None to lay, or laid: the next thing.
+tree babel_join:
+select
+	do join stair 48
+	do join stair2 48
 
 # A role for good, by character: most build (the builder trait, which
 # nothing else used) -- the stair, then making it hold --, the careful
@@ -204,7 +217,8 @@ select
 		option builder always                     # or the stair made to hold
 			tree babel_mason
 
-# Mended first; then a second row beside it, so that a block dug leaves
+# Mended first; then joined to what stands near it; then a second row
+# beside it, so that a block dug leaves
 # the other holding it; then links where a cut would drop the most.
 # Nothing to do: watching from its top.
 tree babel_mason:
@@ -213,6 +227,8 @@ select
 		unless fact stair_done
 		tree babel_stair_up
 	pick every=10 sticky=0.5 noise=0.1
+		option none always x3                     # joined to what stands near: a few blocks hold more than a second row does
+			tree babel_join
 		option none fact widen x2                 # the second row, a part at a time
 			do build_part widen
 		option none always x0.5                   # links where a cut would drop the most; none worth it: on the platform's edge over their side

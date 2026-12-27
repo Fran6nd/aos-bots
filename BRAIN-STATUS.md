@@ -707,6 +707,15 @@ kept: test_night_lamp_kept).
 
 ## (e) The vocabulary added (all neutral; vocab.h has every word)
 
+- 2026-12-27 (structures joined, the owner: "consolidating should bridge
+  as well existing stairs with bridges"): new word `join <blueprint>
+  [reach]` (skill_build.c): a level walkway from a floor built of the
+  structure to a floor of something else that is three times as far on
+  foot. Babel's tree joins `stair`, then `stair2`, before it widens.
+  `build/tests/build_test`, `bridge_test`. `babelgames -g mix`, the
+  `joined:` line: one stood whole in 12 of 64 team-games with cliffs (-C),
+  7 of 128 on bare hills; captures and falls inside the noise. Open: a
+  corridor's floors have walls beside them, and are not joined.
 - 2026-12-26 (a safe step is followed till the body is at rest,
   footing.h): the rule followed the body a quarter of a second after the
   keys were let go; it slides for over a second, and steps called safe

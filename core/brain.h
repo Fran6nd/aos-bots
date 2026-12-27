@@ -592,6 +592,7 @@ struct bc_engine {
 	bc_splace places[BC_SPLACES_MAX];
 	bc_blueprints *blueprints;      /* structures to build (blueprint.h) */
 	bc_structures *structures;      /* prefabs a leader may order (blueprint.h) */
+	struct bc_ways *ways;           /* skill_build.c's, for its floods over the floors */
 	/* a setting too long for one record, arriving in pieces (settings.h:
 	 * "+key#total=..."): what has come so far */
 	struct {
@@ -688,6 +689,8 @@ void bc_move_unshut(bc_bot *b);
  * (skill_build.c, the flood bridge_to lays its walkway from) */
 enum { BC_LAND_FLOORS = 8192 };
 int bc_on_the_land(const bc_bot *b);
+/* the room e->ways is given */
+size_t bc_ways_size(void);
 void bc_move_stop(bc_bot *b);
 /* PLAN: every bot waiting for a route, longest first. */
 void bc_movers_plan(bc_engine *e);

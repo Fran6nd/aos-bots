@@ -77,6 +77,10 @@
  *             began, how long and how it ended, and the seconds a game.
  *             BG_STRANDED=<secs> prints each of at least that many seconds
  *             on stderr: where, after what, how far it got from there;
+ *   joined    the walkways from a team's stairs (`join`: <stair>.join): the
+ *             team-games with one whole at some time and when, how many
+ *             laid and their blocks, the team-seconds one stood or was
+ *             unfinished, and the men on them;
  *   rounds    blocks rounds broke, by who built them: the other team, or
  *             nobody (the map's, the world's) -- never the shooter's own;
  *             and where nobody's were: the platform, the hills (a column
@@ -589,6 +593,66 @@ static int every_voxel(const bs_sim *s, const bw_stairs *st, int t, int w)
 	for (j = 0; j < st->ncell[t][w]; j++)
 		if (!bw_solid(s, st->cell[t][w][j][0], st->cell[t][w][j][1], st->cell[t][w][j][2])) return 0;
 	return st->ncell[t][w] > 0;
+}
+
+/* STAIRS JOINED (`join`: "<stair>.join@<team>"): the walkways, by which
+ * stair; the team-games with one whole at some time, when, their blocks,
+ * the team-seconds one stood, those one laid stood cut or unfinished, and
+ * the man-seconds and distinct men (a team-game) on one's floors */
+static int jo_team_games, jo_blocks, jo_laid, jo_game = -1;
+static double jo_at, jo_whole_s, jo_open_s, jo_man_s, jo_men;
+static double jo_first[2];
+static uint64_t jo_on[2];
+static const bc_blueprint *jo_bp(const bs_sim *s, int t, int w)
+{
+	char n[24];
+
+	snprintf(n, sizeof n, "stair%s.join@%d", w ? "2" : "", t + 1);
+	return s->e->blueprints ? bc_blueprint_get(s->e->blueprints, n) : NULL;
+}
+
+static void joins_look(const bs_sim *s, int game, double now)
+{
+	static uint32_t had[2][2];
+	int t, w, k;
+
+	if (game != jo_game) {
+		jo_game = game;
+		memset(had, 0, sizeof had);
+		memset(jo_on, 0, sizeof jo_on);
+		jo_first[0] = jo_first[1] = -1.0;
+	}
+	for (t = 0; t < 2; t++) {
+		int whole = 0, open = 0;
+
+		for (w = 0; w < 2; w++) {
+			const bc_blueprint *bp = jo_bp(s, t, w);
+
+			if (!bp) continue;
+			if (had[t][w] != bp->hash) { had[t][w] = bp->hash; jo_laid++; jo_blocks += bp->n; }
+			for (k = 0; k < bp->n && bw_solid(s, bp->cells[k].x, bp->cells[k].y, bp->cells[k].z); k++) { }
+			if (k == bp->n) whole = 1; else open = 1;
+		}
+		jo_whole_s += whole; jo_open_s += open;
+		if (whole && jo_first[t] < 0.0) { jo_first[t] = now; jo_team_games++; jo_at += now; }
+	}
+}
+
+static void joins_man(const bs_sim *s, int i)
+{
+	const bs_player *p = &s->p[i];
+	int t = p->team - 1, w, k, x = (int)floorf(p->body.pos.x), y = (int)floorf(p->body.pos.y);
+
+	for (w = 0; w < 2; w++) {
+		const bc_blueprint *bp = jo_bp(s, t, w);
+
+		for (k = 0; bp && k < bp->n; k++)
+			if (bp->cells[k].floor && bp->cells[k].x == x && bp->cells[k].y == y && fabsf(bc_body_feet(&p->body) - (float)bp->cells[k].z) < 0.5f) {
+				jo_man_s += 1.0;
+				if (!(jo_on[t] >> i & 1)) { jo_on[t] |= (uint64_t)1 << i; jo_men += 1.0; }
+				return;
+			}
+	}
 }
 
 static int bq_part_free(const bs_sim *s, const bw_stairs *st, int team, int w, int i)
@@ -1128,6 +1192,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 			as_downs += on && as_theirs[t] && !theirs;
 			as_theirs[t] = theirs;
 		}
+		joins_look(s, game, now);
 		/* by team, each second: the blocks of its stairs (both, the
 		 * widening row too), its builders, its dead */
 		for (t = 0; t < 2; t++) {
@@ -1147,7 +1212,8 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 			if (!p->alive) { tg[p->team - 1].dead += 1.0; continue; }
 			if (!b) continue;
 			runs(b, r, sizeof r);
-			tg[p->team - 1].builders += strstr(r, "do build_part") || strstr(r, "do brace");
+			tg[p->team - 1].builders += strstr(r, "do build_part") || strstr(r, "do brace") || strstr(r, "do join");
+			joins_man(s, i);
 		}
 		for (t = 0; t < 2; t++) {
 			if (whole[t] < 0 && (bw_whole(s, t + 1, 0, &st) || bw_whole(s, t + 1, 1, &st))) whole[t] = now;
@@ -1338,6 +1404,8 @@ int main(int argc, char **argv)
 	printf("  by game:");
 	for (i = 0; i < n; i++) printf(" %.0f", sr_game[i]);
 	printf("\n");
+	printf("joined: a walkway from a stair whole at some time in %d of %d team-games, the first at %.0f s on average; %d laid, %.1f blocks each; %.0f team-seconds one stood, %.0f one was unfinished or cut; on them %.0f man-seconds, %.1f men a team-game\n",
+	       jo_team_games, 2 * n, jo_team_games ? jo_at / jo_team_games : 0.0, jo_laid, jo_laid ? (double)jo_blocks / jo_laid : 0.0, jo_whole_s, jo_open_s, jo_man_s, jo_men / (2 * n));
 	printf("rounds: %d blocks broken by rounds -- %d the other team built, %d nobody (the map's, the world's)\n",
 	       round_breaks[0] + round_breaks[1], round_breaks[1], round_breaks[0]);
 	printf("  nobody's: the platform %d, the hills %d, the rest (a laid stair's) %d\n", round_where[0], round_where[1], round_where[2]);

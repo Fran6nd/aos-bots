@@ -575,6 +575,7 @@ bc_engine *bc_engine_new(const bc_engine_host *host, int max_bots)
 	e->blueprints = calloc(1, sizeof *e->blueprints);
 	e->structures = calloc(1, sizeof *e->structures);
 	e->moves = malloc(sizeof *e->moves);
+	e->ways = calloc(1, bc_ways_size());
 	e->vocab = bt_vocab_new();
 	e->nsearch = max_bots / 8;
 	if (e->nsearch < 2) e->nsearch = 2;
@@ -583,7 +584,7 @@ bc_engine *bc_engine_new(const bc_engine_host *host, int max_bots)
 		e->search_mem[i] = malloc(bc_nav_search_size(SEARCH_NODES));
 		e->search_owner[i] = -1;
 	}
-	if (!e->bots || !e->turn || !e->map || !e->built || !e->cull || !e->moves || !e->vocab) {
+	if (!e->bots || !e->turn || !e->map || !e->built || !e->cull || !e->moves || !e->ways || !e->vocab) {
 		bc_engine_free(e);
 		return NULL;
 	}
@@ -675,6 +676,7 @@ void bc_engine_free(bc_engine *e)
 		free(e->structures);
 	}
 	free(e->moves);
+	free(e->ways);
 	free(e);
 }
 

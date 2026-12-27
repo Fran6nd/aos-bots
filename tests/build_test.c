@@ -834,6 +834,105 @@ static void test_brace_pair(void)
 	bs_free(s);
 }
 
+/* JOINED (the owner: "consolidating should bridge as well existing stairs
+ * with bridges"): a stair, and near it another stair, a cliff's top, a
+ * bridge in the air that nobody can get to, or nothing worth a walkway (a
+ * column, the row beside it). Two builders `join stair`: a walkway there
+ * that is one line of floors with room over them, that a man crosses with
+ * no edits -- the two ends far apart on foot before --; the stair cut under
+ * it drops nothing; both stairs are still climbed. */
+enum { JOIN_STAIR, JOIN_CLIFF, JOIN_BRIDGE, JOIN_COLUMN, JOIN_ROW, JOIN_KINDS };
+
+static void test_join(int kind)
+{
+	static const char *const WHAT[JOIN_KINDS] = { "another stair, 6 rows off", "a cliff's top, 12 rows off", "a bridge in the air", "a column alone", "its own second row" };
+	bs_sim *s = tower_field();
+	int i, k, x, z, c, blocks = 0, blocked = 0, whole = 0, drop, crossed = 0, up = 0, worth = kind <= JOIN_BRIDGE;
+	char *text = calloc(1, 1 << 16), *msg = malloc((1 << 16) + 32), t[96];
+	const bc_blueprint *bp;
+	bc_nav_node from = { 0 }, to = { 0 };
+
+	lay_band(s, SY);
+	if (kind == JOIN_STAIR) lay_band(s, SY + 6);
+	if (kind == JOIN_ROW) lay_band(s, SY + 1);
+	if (kind == JOIN_CLIFF) bs_box(s, 178, SY + 12, 14, 193, SY + 27, G, 1);
+	if (kind == JOIN_BRIDGE) { bs_box(s, 170, SY + 8, 12, 200, SY + 8, 12, 1); bs_box(s, 170, SY + 8, 12, 170, SY + 8, G, 1); }
+	if (kind == JOIN_COLUMN) bs_box(s, 194, SY + 8, 13, 194, SY + 8, G, 1);
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "edit=dig");
+	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
+	stair_text(text, SY);
+	sprintf(msg, "blueprint.stair@1=%s", text);
+	bs_set(s, BL_NO_PLAYER, msg);
+	free(msg); free(text);
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo join stair\n\twait 1\n");
+	for (i = 0; i < 2; i++)
+		bs_add(s, i, 1, 1, 6, BL_GUN_RIFLE, 900u + (uint32_t)i * 11u, (float)(SX0 - base_k()) - 4.5f + (float)i, (float)SY + 2.5f, 1, 0);
+	for (i = 0; i < 60 * 120; i++) {
+		s->p[0].blocks = s->p[1].blocks = 50;
+		bs_step(s);
+	}
+	bp = bc_blueprint_get(s->e->blueprints, "stair.join@1");
+	for (k = 0; bp && k < bp->n; k++) {
+		const bc_bp_cell *q = &bp->cells[k];
+
+		whole += bc_map_solid(s->truth, q->x, q->y, q->z);
+		if (!q->floor) continue;
+		blocks++;
+		for (c = 1; c <= 3; c++) blocked += bc_map_solid(s->truth, q->x, q->y, q->z - c);
+	}
+	for (k = 0; k <= base_k(); k++) {
+		band_cells(k, 0, &x, &z);
+		for (c = 1; c <= 3; c++) blocked += z - c > PZ && bc_map_solid(s->truth, x, SY, z - c);
+	}
+	/* a step near its foot dug: what falls */
+	band_cells(base_k() - 4, 0, &x, &z);
+	drop = bc_cull_would_drop(s->truth, s->cull, x, SY, z, -1, -1, -1);
+	if (bp && whole == bp->n) {
+		/* a man over it, from the step to the other side, by foot alone */
+		const bc_bp_cell *q0 = &bp->cells[0], *q1 = &bp->cells[bp->n - 1];
+		int near0 = abs(q0->y - SY) <= abs(q1->y - SY);
+
+		from.x = (near0 ? q0 : q1)->x; from.y = SY + 1; from.z = (near0 ? q0 : q1)->z;
+		to = from; to.y = (near0 ? q1 : q0)->y; to.x = (near0 ? q1 : q0)->x; to.z = (near0 ? q1 : q0)->z;
+		bs_set(s, BL_NO_PLAYER, "edit=none");
+		snprintf(t, sizeof t, "place.over=%d.5 %d.5 %.2f", to.x, to.y, (double)to.z - 2.25);
+		bs_set(s, BL_NO_PLAYER, t);
+		bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo go_to @over 1\n\twait 1\n");
+		bc_body_place(&s->p[0].body, s->truth, (float)from.x + 0.5f, (float)from.y + 0.5f, from.z, 0);
+		s->p[1].body.pos.x = 100.5f;
+		for (i = 0; i < 60 * 15 && !crossed; i++) {
+			bs_step(s);
+			crossed = fabsf(s->p[0].body.pos.y - (float)to.y - 0.5f) < 1.2f && fabsf(s->p[0].body.pos.x - (float)to.x - 0.5f) < 1.7f &&
+			          fabsf(bc_body_feet(&s->p[0].body) - (float)to.z) < 1.5f ? i : 0;
+		}
+	}
+	/* and the stair is still climbed */
+	bs_set(s, BL_NO_PLAYER, "edit=none");
+	snprintf(t, sizeof t, "place.top=%d.5 %d.5 %.2f", SX0 + 3, SY, (double)PZ - 2.25);
+	bs_set(s, BL_NO_PLAYER, t);
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo go_to @top 1\n\twait 1\n");
+	bc_body_place(&s->p[0].body, s->truth, (float)(SX0 - base_k()) - 3.5f, (float)SY + 0.5f, G, 0);
+	for (i = 0; i < 60 * 60 && !up; i++) {
+		bs_step(s);
+		up = bc_body_feet(&s->p[0].body) < (float)PZ + 0.5f;
+	}
+	printf("  %-26s: a walkway of %2d floors, %d of %d blocks there; a cut near the stair's foot drops %3d; crossed %s%.1f s; room taken %d; the stair climbed %s\n",
+	       WHAT[kind], blocks, whole, bp ? bp->n : 0, drop, crossed ? "in " : "never ", crossed / 60.0, blocked, up ? "yes" : "NO");
+	CHECK((bp != NULL) == worth);
+	if (worth) {
+		CHECK(bp && whole == bp->n);
+		CHECK(drop <= 1);
+		CHECK(crossed > 0);
+	} else if (kind == JOIN_COLUMN) {
+		CHECK(drop > 30);       /* (what the walkway is for) */
+	}
+	CHECK(blocked == 0);
+	CHECK(up);
+	CHECK(s->vis_refused == 0);
+	bs_free(s);
+}
+
 /* ... and a stair braced while it goes up -- its lowest steps built, the
  * ones on top of them overhanging, so a cut drops a few: the link that
  * holds them is not put on a step under them (live, live3/map2.vxl: "a cut
@@ -2030,6 +2129,8 @@ int main(void)
 	test_brace();
 	test_brace_unfinished();
 	test_brace_pair();
+	printf("join: a walkway from a stair across to what stands near it\n");
+	for (int k = 0; k < JOIN_KINDS; k++) test_join(k);
 	test_cover_on_stair();
 	test_repair();
 	test_whole_is_nothing();
