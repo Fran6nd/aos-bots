@@ -345,6 +345,13 @@ static int dig_out(bc_bot *b)
 	return 0;
 }
 
+/* a body with its eye at `pos`: where the bot's team has no entry? */
+static int shut_out(const bc_bot *b, bl_vec3 pos)
+{
+	return bc_nav_shut(b->e->zones, b->e->nzones, bc_me(b)->team, (int)floorf(pos.x), (int)floorf(pos.y),
+	                   (int)floorf(pos.z + 2.75f));
+}
+
 static int move_to(bc_bot *b, bl_vec3 pos, float radius, int raw, int out)
 {
 	bc_engine *e = b->e;
@@ -405,6 +412,9 @@ static int move_to(bc_bot *b, bl_vec3 pos, float radius, int raw, int out)
 	                        (int)floorf(pos.z + 2.25f + 0.5f), 3, &n)) {
 		return BC_MV_FAILED;
 	}
+	/* no way into a zone with no entry: known, and not searched for */
+	if (shut_out(b, pos) && !shut_out(b, bc_me(b)->pos))
+		return BC_MV_FAILED;
 	if (mv->goal_set && mv->goal.x == n.x && mv->goal.y == n.y && mv->goal.z == n.z &&
 	    mv->radius == r && mv->exact == raw && mv->out == out) {
 		if (mv->state == BC_MV_FAILED && e->now >= mv->retry_at) {
@@ -1395,6 +1405,15 @@ uint8_t bc_keys_toward(float mx, float my, bl_vec3 ori, uint8_t prev)
 	return bc_footing_toward(mx, my, o, prev);
 }
 
+/* would the next voxel that way take it into a zone with no entry? */
+static int walks_in(const bc_bot *b, float mx, float my)
+{
+	bl_vec3 on = bc_me(b)->pos;
+
+	on.x += mx; on.y += my;
+	return shut_out(b, on) && !shut_out(b, bc_me(b)->pos);
+}
+
 /* the one rule for a body moved without a route (footing.h), for the keys
  * that take it the way (mx, my) with its head turned to ori */
 static int walk_safe(const bc_bot *b, float mx, float my, bl_vec3 ori)
@@ -1404,6 +1423,8 @@ static int walk_safe(const bc_bot *b, float mx, float my, bl_vec3 ori)
 
 	if (!b->e->have_map)
 		return 1;
+	if (walks_in(b, mx, my))
+		return 0;
 	bc_body_of(bc_me(b), &body);
 	face.x = ori.x; face.y = ori.y; face.z = 0.0f;
 	return bc_footing_keys(b->e->map, &body, (uint8_t)(bc_keys_toward(mx, my, ori, 0) | (body.keys & BC_K_CROUCH)), face);

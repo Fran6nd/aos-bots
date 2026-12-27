@@ -46,6 +46,7 @@ typedef struct sim_result {
 	int step_fails, stale, off_route, why[8];
 	unsigned kinds;             /* bit per bc_nav_kind actually executed */
 	int waded;                  /* ticks with the body wading */
+	int shut;                   /* ticks with it in a zone it has no entry to */
 	/* THE GUARANTEE AGAINST GRINDING, measured from outside the follower:
 	 * the longest run of ticks on which it answered FOLLOWING with a
 	 * movement key held and no edit asked for, while the body stayed
@@ -366,6 +367,7 @@ static sim_result sim_run(sim_world *w, bc_nav_policy pol, bc_nav_node start, bc
 			R.damage += dmg;
 		if (b.wade && !b.airborne)
 			R.waded++;
+		R.shut += bc_nav_shut(pol.zones, pol.nzones, pol.team, (int)floorf(b.pos.x), (int)floorf(b.pos.y), (int)floorf(bc_body_feet(&b) + 0.5f));
 		{
 			float sx = b.pos.x - still_at.x, sy = b.pos.y - still_at.y, sz = b.pos.z - still_at.z;
 

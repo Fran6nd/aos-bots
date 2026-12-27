@@ -56,9 +56,11 @@
  *   built=T:k[.n],...        the blocks standing that team T built, for an
  *                            engine that came late: added to what it knows
  *                            (built_runs)
- *   zone=x0 y0 x1 y1 [nodig] [nobuild] [team N][; ...]   the rectangles
- *                            where routes do not edit (both, when neither
- *                            is said), for everybody or for team N's bots;
+ *   zone=x0 y0 x1 y1 [z z0 z1] [nodig] [nobuild] [noentry] [team N][; ...]
+ *                            the boxes where routes do not edit (both,
+ *                            when neither is said), for everybody or for
+ *                            team N's bots; noentry: nor go, and an enemy
+ *                            in there is none (nav.h, NO ENTRY);
  *                            each set the whole list; zone=clear
  *   protect=x y z            a voxel the server will refuse to change
  *   blueprint.<name>=x y z; ...   a structure the team builds a part each

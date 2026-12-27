@@ -330,8 +330,9 @@ static int set_zone(bc_engine *e, bc_bot *b, const char *key, const char *val)
 			}
 			z->no_dig = (uint8_t)(nd || !nb);
 			z->no_build = (uint8_t)(nb || !nd);
+			z->no_entry = strstr(one, "noentry") != NULL;
 		} else {
-			bc_engine_log(e, 2, "zone: \"%.60s\" is not \"x0 y0 x1 y1 [z z0 z1] [nodig] [nobuild] [team N]\" (or no room, %d at most): ignored", one, BC_ZONES_MAX);
+			bc_engine_log(e, 2, "zone: \"%.60s\" is not \"x0 y0 x1 y1 [z z0 z1] [nodig] [nobuild] [noentry] [team N]\" (or no room, %d at most): ignored", one, BC_ZONES_MAX);
 		}
 		r = end ? end + 1 : NULL;
 		while (r && *r == ' ') r++;

@@ -240,10 +240,14 @@ static void set_alert(bc_senses *s, const bc_sense_cfg *c, double now)
 		s->alert = BC_ALERT_CALM;
 }
 
-/* A man shows himself: his lamp lit, or his gun firing. */
-static int shows(const bl_player *p)
+/* A man shows himself: his lamp lit, his gun firing, or an object in his
+ * hands (where a carrier is is everybody's news: skill_objective.c). */
+static int shows(const bl_world *w, int i)
 {
-	return (p->flags & BL_F_LAMP) || ((p->flags & BL_F_FIRING) && p->tool == BL_TOOL_GUN);
+	const bl_player *p = &w->players[i];
+
+	return (p->flags & BL_F_LAMP) || ((p->flags & BL_F_FIRING) && p->tool == BL_TOOL_GUN) ||
+	       (w->intel[0].present && w->intel[0].holder == i) || (w->intel[1].present && w->intel[1].holder == i);
 }
 
 /* Who an enemy is to this bot before any ray: in its field of view or
@@ -304,7 +308,7 @@ void bc_senses_look(const bc_senses *s, const bc_sense_cfg *c, const bc_map *m,
 	for (i = 0; i < BL_MAX_PLAYERS; i++) {
 		const bl_player *p = &w->players[i];
 		int how;
-		int shown = (gifts & BC_GIFT_SHOWN) && shows(p);
+		int shown = (gifts & BC_GIFT_SHOWN) && shows(w, i);
 		int knows = (gifts & BC_GIFT_KNOWS) || shown ||
 		            ((gifts & BC_GIFT_SHOWN) && s && now - s->k[i].shown_at < (double)SHOWN_SECS);
 
@@ -339,9 +343,9 @@ void bc_senses_take(bc_senses *s, const bc_sense_cfg *c, const bl_world *w, int 
 
 		k->visible = 0;
 		k->how = 0;
-		if (!is_enemy(w, self, i)) {
-			/* a dead man is not somewhere to look for */
-			if (p->state != BL_ALIVE)
+		if (!is_enemy(w, self, i) || (look->how[i] & BC_SEE_OUT)) {
+			/* a dead man is not somewhere to look for, nor one out of reach */
+			if (p->state != BL_ALIVE || (look->how[i] & BC_SEE_OUT))
 				k->seen_at = k->told_at = k->shown_at = -1e9;
 			continue;
 		}

@@ -338,11 +338,42 @@ static void test_knows_shown(void)
 	w.players[1].tool = BL_TOOL_SPADE;
 	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 40.0, NULL);
 	CHECK(!s.k[1].visible);
+	/* an intel in his hands: everybody's news, in the dark and across the map */
+	fresh();
+	w.night = 1;
+	cfg.night_sight = 1;
+	put(2, 2, 400.5f, 400.5f, 1.0f, 0.0f);
+	w.intel[0].present = 1;
+	w.intel[0].holder = BL_NO_PLAYER;
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 60.0, NULL);
+	CHECK(s.nearest_known == -1);
+	w.intel[0].holder = 2;
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 61.0, NULL);
+	CHECK(s.nearest_known == 2 && s.k[2].pos.x == 400.5f);
 	/* by day it has its eyes for the rest: one in front of it is seen, lamp or no lamp */
 	fresh();
 	put(1, 2, 140.5f, 100.5f, 1.0f, 0.0f);
 	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_SHOWN, 50.0, NULL);
 	CHECK(s.k[1].visible);
+}
+
+/* an enemy where the bot has no entry (the look says so: engine.c, look) is
+ * as one dead: out of sight and out of mind at once, till he comes out */
+static void test_out(void)
+{
+	bc_look look;
+
+	printf("an enemy where the bot has no entry\n");
+	fresh();
+	put(1, 2, 140.5f, 100.5f, 1.0f, 0.0f);
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_KNOWS, 0.0, NULL);
+	CHECK(s.k[1].visible && s.nearest == 1);
+	bc_senses_look(&s, &cfg, m, &w, 0, BC_GIFT_KNOWS, 1.0, &look);
+	look.how[1] = BC_SEE_OUT;
+	bc_senses_take(&s, &cfg, &w, 0, 1.0, &look, NULL);
+	CHECK(!s.k[1].visible && s.n_visible == 0 && s.nearest == -1 && s.nearest_known == -1);
+	bc_senses_see(&s, &cfg, m, &w, 0, BC_GIFT_KNOWS, 2.0, NULL);
+	CHECK(s.k[1].visible && s.nearest == 1);
 }
 
 static void test_hearing(void)
@@ -527,6 +558,7 @@ int main(void)
 	test_night();
 	test_knows();
 	test_knows_shown();
+	test_out();
 	test_hearing();
 	test_hurt();
 	test_near_miss();

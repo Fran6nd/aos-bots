@@ -1541,8 +1541,17 @@ static int living(const bc_engine *e, const bl_player *p)
  * A bot about to begin a new life looks as one that remembers nobody. */
 static void look(const bc_engine *e, bc_bot *b)
 {
+	int team = bc_me(b)->team, i;
+
 	bc_senses_look(b->born ? NULL : &b->senses, &e->sense, e->map, &e->w, b->pid,
 	               (b->night_vision ? BC_GIFT_NIGHT : 0) | (b->knows == 2 ? BC_GIFT_SHOWN : b->knows ? BC_GIFT_KNOWS : 0), e->now, &b->look);
+	for (i = 0; i < BL_MAX_PLAYERS && e->nzones; i++) {
+		const bl_player *p = &e->w.players[i];
+
+		if (p->state == BL_ALIVE && bc_nav_shut(e->zones, e->nzones, team, (int)floorf(p->pos.x), (int)floorf(p->pos.y),
+		                                        (int)floorf(p->pos.z + 2.75f)))
+			b->look.how[i] = BC_SEE_OUT;
+	}
 }
 
 static void look_job(void *arg, int i)

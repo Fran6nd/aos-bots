@@ -340,6 +340,21 @@ int bc_nav_zoned(const bc_nav_zone *zones, int n, int team, int x, int y, int z,
 	return 0;
 }
 
+int bc_nav_shut(const bc_nav_zone *zones, int n, int team, int x, int y, int z)
+{
+	int i;
+
+	for (i = 0; i < n; i++) {
+		const bc_nav_zone *zn = &zones[i];
+
+		/* (the body: the three voxels over its floor) */
+		if (zn->no_entry && x >= zn->x0 && x <= zn->x1 && y >= zn->y0 && y <= zn->y1 && z > zn->z0 && z - 3 <= zn->z1 &&
+		    (zn->team == 0 || zn->team == team))
+			return 1;
+	}
+	return 0;
+}
+
 static int may_edit(const bc_nav_policy *pol, int x, int y, int z, int dig)
 {
 	if (!bc_map_in(x, y, z) || z >= BC_MAP_GROUND_Z)
@@ -948,6 +963,10 @@ static float policy_cost(const bc_nav_search *s, bc_nav_node from, const edge *e
 	float c = 0.0f;
 	int i, fails;
 
+	/* a zone with no entry is never entered; a body already in it leaves */
+	if (bc_nav_shut(pol->zones, pol->nzones, pol->team, e->to.x, e->to.y, e->to.z) &&
+	    !bc_nav_shut(pol->zones, pol->nzones, pol->team, from.x, from.y, from.z))
+		return -1.0f;
 	if (e->to.z >= BC_MAP_WATER_Z) {
 		/* lethal water is never entered; a body already in it wades */
 		if (pol->water_lethal && from.z < BC_MAP_WATER_Z)

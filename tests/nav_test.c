@@ -565,6 +565,36 @@ static void test_steps_and_walls(void)
 		pol.zones = NULL;
 		pol.nzones = 0;
 	}
+	if (begin("zone_no_entry")) {
+		/* a square with no entry across the straight way: round it; the
+		 * same, shut to the other team only: through it; a goal in it:
+		 * none; a start in it: out */
+		bc_nav_zone z = { .x0 = 108, .y0 = 90, .x1 = 117, .y1 = 110, .z0 = 0, .z1 = 63, .no_entry = 1, .team = 1 };
+
+		fresh(G);
+		pol.zones = &z;
+		pol.nzones = 1;
+		pol.team = 1;
+		r = sim_run(&W, pol, node(100, 100, G), node(125, 100, G), 0, 4000);
+		report("zone_no_entry", &r);
+		CHECK(r.arrived && r.shut == 0);
+		pol.team = 2;
+		r = sim_run(&W, pol, node(100, 100, G), node(125, 100, G), 0, 4000);
+		report("  the other team's", &r);
+		CHECK(r.arrived);
+		CHECK(r.route_secs < 5.0f);
+		pol.team = 1;
+		r = sim_run(&W, pol, node(110, 100, G), node(100, 100, G), 0, 4000);
+		report("  out of it", &r);
+		CHECK(r.arrived && r.shut > 0);
+		CHECK(bc_nav_shut(&z, 1, 1, 117, 110, G) && !bc_nav_shut(&z, 1, 1, 118, 110, G) && !bc_nav_shut(&z, 1, 2, 110, 100, G));
+		/* a box over the ground: who stands under it is not in it */
+		z.z1 = (int8_t)(G - 5);
+		CHECK(!bc_nav_shut(&z, 1, 1, 110, 100, G) && bc_nav_shut(&z, 1, 1, 110, 100, G - 3));
+		pol.zones = NULL;
+		pol.nzones = 0;
+		pol.team = 0;
+	}
 	if (begin("wall_server_refuses")) {
 		/* the same, but nobody told the engine: it asks, is refused,
 		 * learns, and goes round */

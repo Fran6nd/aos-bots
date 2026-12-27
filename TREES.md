@@ -1498,13 +1498,13 @@ comment has the detail):
 | `archetype_table` | the text of an `archetypes.txt` | the kinds of player, read over the files' ([section 11](#11-characters-traits-archetypes-weights)) |
 | `edit` * | `none`, `dig`, `build`, `all` | what a ROUTE may do to the map on its way somewhere; not the words that build or dig (a structure's part, a cover, a perch, a cut): those are the tree's, as a player's edits, and go by the server's rules alone -- but `build_at`, a route that builds its way |
 | `spend` | a number | blocks a route may use (50) |
-| `zone` | `x0 y0 x1 y1 [z z0 z1] [nodig] [nobuild] [team N]`, more after `;`, or `clear` | the boxes where routes and edit words do not edit (both, when neither is said): a rectangle of columns, from z0 to z1 (the whole column unless said), for everybody or for team N's bots; each set is the whole list |
+| `zone` | `x0 y0 x1 y1 [z z0 z1] [nodig] [nobuild] [noentry] [team N]`, more after `;`, or `clear` | the boxes where routes and edit words do not edit (both, when neither is said): a rectangle of columns, from z0 to z1 (the whole column unless said), for everybody or for team N's bots; each set is the whole list. `noentry`: they do not go in there either, by a route or without one (a bot already in it may leave), and an enemy in there is nobody to them -- not seen, not known, not gone for -- until he comes out: a base only its owners enter, a safe place |
 | `protect` | `x y z` | a voxel the server will refuse to change |
 | `water` | `lethal`, `safe`; `water.damage` a number | what wading costs |
 | `fire` | `hold`, or nothing | the server forbids all fire: no bot pulls a trigger or strikes a blow, whatever its tree does (a tree decides what a bot goes to do; this is the server's rule, as the water is). A server at peace sets it beside `fact.peace`, which the shipped trees read to stop fights and grenades |
 | `night.sight` | `0`, `1`; `night.cone`, `night.reach`, `night.far` | night sight and lamps (the night script sets them) |
 | `night_vision` * | `0`, `1` | the bot sees by night as by day |
-| `knows` * | `0`, `1`, `shown` | the bot knows where every living enemy is, whatever it faces, walls and dark included; `shown`: only those who show themselves, a lamp lit or a gun firing, and for 3 s after |
+| `knows` * | `0`, `1`, `shown` | the bot knows where every living enemy is, whatever it faces, walls and dark included; `shown`: only those who show themselves, a lamp lit, a gun firing or an intel carried, and for 3 s after |
 | `sight`, `fov`, `notice`, `memory`, `relay`, `board`, `noise_secs` | numbers | the senses |
 | `leaders.per` | a number | squads: one leader for every n of a team (0: no squads): every person on a team leads (the bots close to him), bots drawn make up the rest |
 | `plan.greed`, `plan.cap`, `plan.wait`, `plan.share` | | the route search (`plan.share=0`: no route board, every bot searches alone) |

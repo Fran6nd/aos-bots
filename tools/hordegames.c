@@ -9,8 +9,8 @@
  *     -z 20    zombies (30 at most)
  *     -o       zombie_dig off: nobody out of reach may be brought down
  *     -v       every 2 s of each game, what the horde runs
- *     -m       the march on the sanctuary instead (the game of waves): a
- *              table of its homes, below
+ *     -m       the run instead (the game of waves): a table of its waves,
+ *              below; -z and -t do not count there, the mode's rules do
  *     scene    only the scenes whose name holds this ("tower 3x3")
  *
  * The scenes are the tests' (tests/zombie_scene.h), the trees those of
@@ -20,15 +20,15 @@
  * made, actions refused, voxels gone and think time, and the worst think
  * (CPU time, ms). Compare two builds or two trees over the SAME seeds.
  *
- * -m: each home a sanctuary may have, with a man in it whom the horde
- * knows and with nobody (all dead, or hidden); the engine told what the
- * mode tells it ("all"), the place without the zones about what the server
- * lets nobody dig ("place"), or nothing (the classic game's seek). When
- * the first zombie was in it, and half of them, how many on the average
- * from the 60th second on, when the man died, when the sanctuary was lost
- * (15 s on end with more of them in it than men) (medians; -1: never, in
- * half the games), the edits made and the digs the server refused for
- * being the map's own blocks in it. */
+ * -m: one wave of the game of waves (zombie_scene.h, THE RUN) by bots of
+ * the tree survivor, on flat land and with the sanctuary in a pit: waves 1,
+ * 4 and 7 of ten against 1, 3 and 6 of them. How many of the games brought the
+ * crate home, when it was first picked up and when it was home (medians),
+ * the people dead, the zombies they killed, how often the crate was
+ * dropped, how long a zombie was in the sanctuary (all of them together,
+ * seconds a game), how many burnt or fell to death, how far from the lying
+ * crate a zombie was on the average (from the 30th second on), and think
+ * time as above. */
 #include "../tests/zombie_scene.h"
 #include <unistd.h>
 
@@ -100,39 +100,49 @@ static double median(double *t, int n)
 	return t[(n - 1) / 2];
 }
 
-static void marches(int n, int seed, int secs, int horde, const char *only)
+static void runs_home(int n, int seed, int verbose)
 {
-	static const struct { const char *name; int man, told; } WHO[] = {
-		{ "a man, all", 1, ZS_ALL }, { "a man, place", 1, ZS_PLACE },
-		{ "nobody, all", 0, ZS_ALL }, { "nobody, place", 0, ZS_PLACE }, { "nobody, untold", 0, ZS_UNTOLD },
-	};
-	enum { WHO_N = (int)(sizeof WHO / sizeof WHO[0]) };
-	int i, w, k;
+	static const int WAVES[] = { 1, 4, 7 }, PEOPLE[] = { 1, 3, 6 };
+	int pit, w, m, k;
 
-	printf("%-24s%-16s%8s%8s%8s%8s%8s%8s%8s\n", "", "", "first", "half", "mean in", "dead", "lost", "edits", "refused");
-	for (i = 0; i < ZS_HOMES_N; i++)
-		for (w = 0; w < WHO_N; w++) {
-			double first[GAMES], half[GAMES], dead[GAMES], lost[GAMES], mean = 0.0;
-			int kept = 0, edits = 0;
+	printf("%-22s%9s%8s%8s%7s%8s%7s%7s%7s%7s%9s%7s\n", "", "home: of", "taken", "home at", "dead", "killed", "drops", "in", "burnt", "off", "think us", "max ms");
+	for (pit = 0; pit < 2; pit++)
+		for (w = 0; w < 3; w++)
+			for (m = 0; m < 3; m++) {
+				zs_run g = { PEOPLE[m], 1, WAVES[w], WAVES[w], pit, 0 };
+				double taken[GAMES], won[GAMES], in = 0.0, off = 0.0, us = 0.0, worst = 0.0;
+				int nt = 0, nw = 0, dead = 0, killed = 0, burnt = 0, drops = 0;
 
-			if (only && !strstr(ZS_HOMES[i].name, only)) continue;
-			for (k = 0; k < n; k++) {
-				bs_sim *s = zs_siege(&ZS_HOMES[i], horde, WHO[w].man, WHO[w].told, (uint32_t)(seed + k));
-				zs_stay r = zs_stand(s, horde, 60, secs);
+				for (k = 0; k < n; k++) {
+					bc_rng r;
+					bs_sim *s = zs_wave(&g, (uint32_t)(seed + k), &r);
+					zs_tale t;
 
-				first[k] = r.first; half[k] = r.half; dead[k] = r.dead; lost[k] = r.lost;
-				mean += r.mean; kept += r.kept; edits += r.edits;
-				bs_free(s);
+					if (verbose)
+						for (t.over = 5.0; t.over < 60.0 && zs_living(s, 1) ; t.over += 5.0) {
+							zs_tell_wave(s, &r, t.over);
+							printf("  seed %d %3.0f s: crate %s, %d alive: ", seed + k, s->time, s->intel_holder[1] >= 0 ? "carried" : "lies", zs_living(s, 1));
+							runs(s);
+							printf("\n");
+						}
+					t = zs_tell_wave(s, &r, (double)ZS_WAVE);
+					if (t.taken >= 0.0) taken[nt++] = t.taken;
+					if (t.won >= 0.0) won[nw++] = t.won;
+					in += t.in; off += t.off; dead += t.dead; killed += t.killed; burnt += t.burnt; drops += t.drops;
+					us += s->think_us / (double)s->thinks;
+					if (s->think_max_cpu_us > worst) worst = s->think_max_cpu_us;
+					bs_free(s);
+				}
+				printf("%s wave %d, %d people  %4d/%-3d%8.1f%8.1f%7.1f%8.1f%7.1f%7.1f%7.1f%7.0f%9.0f%7.1f\n", pit ? "pit " : "flat", WAVES[w], PEOPLE[m],
+				       nw, n, nt ? median(taken, nt) : -1.0, nw ? median(won, nw) : -1.0, (double)dead / n, (double)killed / n,
+				       (double)drops / n, in / n, (double)burnt / n, off / n, us / n, worst / 1000.0);
+				fflush(stdout);
 			}
-			printf("%-24s%-16s%8.1f%8.1f%8.1f%8.1f%8.1f%8d%8d\n", ZS_HOMES[i].name, WHO[w].name, median(first, n), median(half, n),
-			       mean / n, median(dead, n), median(lost, n), edits / n, kept / n);
-			fflush(stdout);
-		}
 }
 
 int main(int argc, char **argv)
 {
-	int march = 0, n = 8, seed = 1, secs = 120, horde = ZS_HORDE, dig = 1, verbose = 0, c, i, k;
+	int run = 0, n = 8, seed = 1, secs = 120, horde = ZS_HORDE, dig = 1, verbose = 0, c, i, k;
 
 	while ((c = getopt(argc, argv, "n:s:t:z:ovm")) != -1)
 		switch (c) {
@@ -142,7 +152,7 @@ int main(int argc, char **argv)
 		case 'z': horde = atoi(optarg); break;
 		case 'o': dig = 0; break;
 		case 'v': verbose = 1; break;
-		case 'm': march = 1; break;
+		case 'm': run = 1; break;
 		default:
 			fprintf(stderr, "hordegames [-n seeds] [-s first] [-t secs] [-z zombies] [-o] [-v] [-m] [scene]\n");
 			return 2;
@@ -151,9 +161,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "hordegames: 1 to %d games, 1 to %d zombies\n", GAMES, ZS_MAX);
 		return 2;
 	}
-	if (march) {
-		printf("%d games a home, %d s each, %d zombies\n", n, secs, horde);
-		marches(n, seed, secs, horde, optind < argc ? argv[optind] : NULL);
+	if (run) {
+		printf("%d games a line, %d s at most\n", n, (int)ZS_WAVE);
+		runs_home(n, seed, verbose);
 		return 0;
 	}
 	printf("%d games a scene, %d s at most, %d zombies, digging %s\n", n, secs, horde, dig ? "allowed" : "not allowed");

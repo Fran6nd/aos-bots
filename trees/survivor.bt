@@ -1,0 +1,59 @@
+# survivor.bt -- the zombie gamemode's bots beside the people, in the game of
+# waves: fetch the crate through the zombies, and bring it home.
+#
+# Words: core/vocab.h. Grammar: core/bt.h. The mode (catalog/gamemodes/zombie)
+# gives this tree to the survivors' bots when it plays waves; in its classic
+# game they run tdm's.
+#
+# The crate is the zombies' intel: it lies somewhere on the map while a wave
+# lasts, whoever of the people walks onto it has it, and carried into the
+# sanctuary round their tent it wins the wave. Between waves there is none.
+# The zombies have spades and come running: nobody here takes cover or
+# falls back from a shot. In the sanctuary no zombie gets at anybody.
+#
+# One priority list, looked at every second: all of them do the same, and it
+# is the run that comes first, not the shooting: NOBODY STOPS FOR A ZOMBIE.
+# They are shot at on the way (`fetch` and `escort` fire at what they see),
+# but a dead one is back in a moment and the others close in on who stands:
+# six bots that stop to fight at 20 voxels brought it home in 4 games of 36,
+# six that run on in 43 of 48 (tools/hordegames.c -m).
+
+tree survivor:
+pick every=1 sticky=0.2 noise=0
+	option none harmful_water x60             # wading in water that hurts: out, first
+		do leave_water
+	option none carrying_intel x40            # it has the crate: home, and nothing else
+		do carry_home
+	option none has_order x30                 # the server said so
+		do obey
+	option none stranded x20                  # no way from where it is: down, or shoot from there
+		tree survivor_stranded
+	option none always                        # the run (at peace too: ctf's bots fetch then as well)
+		tree survivor_run
+
+# With him who has the crate; else to where it lies; else -- no wave, or
+# somebody has it and is well escorted -- home, and wait there.
+tree survivor_run:
+select
+	do escort
+	do fetch
+	do guard own_base 10
+
+tree survivor_stranded:
+select
+	seq
+		if enemy_visible
+		unless fact peace
+		do fight
+	do get_out
+	do hold self 10
+
+# Beside the above, at every decision.
+tree survivor_also:
+seq
+	always
+		tree extras                           # what the server's scripts add (night and lamps, if it has them)
+	always
+		select
+			if fact peace                     # at peace nothing is used on anyone
+			tree items                        # whatever it holds, used as each item says

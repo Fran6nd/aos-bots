@@ -11,11 +11,12 @@
  *   kept      the server keeps what he is on (its filter says no): the
  *             horde finds out, and does not dig at it for ever
  *   ground    a man on the ground is hit as before: dead in a few s
- *   march     with nobody to go for, the horde goes into the sanctuary and
- *             stays, through what players built round it, till it is lost;
- *             a man in it is killed, and one it cannot get at loses it all
- *             the same; it digs at next to nothing the server refuses; and
- *             with no sanctuary told (the classic game) it seeks, as before
+ *   haven     a man in his sanctuary is nobody to them: the horde does not
+ *             go in, nor for him, and waits round the crate; the moment he is
+ *             a step out of it he is dead, and still nobody goes in
+ *   carrier   at night, in the dark, a man is not known; with the crate in
+ *             his hands he is
+ *   run       the survivors' bots fetch the crate and bring it home
  *
  * One horde a scene here; many, with how long each took: tools/hordegames.c. */
 #include "zombie_scene.h"
@@ -131,36 +132,76 @@ static void ground(void)
 	CHECK(runner > 0.0 && runner < RUNNER_LIMIT);
 }
 
-/* the horde in the sanctuary by ARRIVED, and most of it still there from
- * SETTLED to STOOD */
-enum { ARRIVED = 40, SETTLED = 45, STOOD = 90 };
-
-static void march(void)
+/* one man who stands `out` columns west of the sanctuary's middle, flat or
+ * in a pit, through half a wave (a wave of six: 25 zombies) */
+static void haven(int pit)
 {
-	int i, man;
+	static const int AT[] = { 0, -ZS_R, -ZS_R - 2 };        /* its middle, its last column, two past it */
+	int k;
 
-	for (i = 0; i < ZS_HOMES_N; i++)
-		for (man = 0; man < 2; man++) {
-			bs_sim *s = zs_siege(&ZS_HOMES[i], ZS_HORDE, man, ZS_ALL, 1);
-			zs_stay r = zs_stand(s, ZS_HORDE, SETTLED, STOOD);
+	for (k = 0; k < 3; k++) {
+		zs_run g = { 1, 0, 6, 10, pit, 0 };
+		bc_rng r;
+		bs_sim *s = zs_wave(&g, 1, &r);
+		zs_tale t;
 
-			printf("the sanctuary, %s, %s: half in at %.1f s, %.1f of %d in it after, lost at %.1f s, %d digs refused\n",
-			       ZS_HOMES[i].name, man ? "a man" : "nobody", r.half, r.mean, ZS_HORDE, r.lost, r.kept);
-			CHECK(r.half >= 0.0 && r.half < ARRIVED);
-			CHECK(r.lost >= 0.0 && r.lost < STOOD);
-			CHECK(r.kept <= ZS_HORDE);
-			if (!man || !ZS_HOMES[i].roof) CHECK(r.mean > 0.6 * ZS_HORDE);
-			if (man && !ZS_HOMES[i].roof) CHECK(r.dead >= 0.0 && r.dead < ARRIVED);
-			bs_free(s);
-		}
-	{
-		bs_sim *s = zs_siege(&ZS_HOMES[0], ZS_HORDE, 0, ZS_UNTOLD, 1);
-		zs_stay r = zs_stand(s, ZS_HORDE, SETTLED, STOOD);
-
-		printf("no sanctuary told: %.1f of %d where it would be\n", r.mean, ZS_HORDE);
-		CHECK(r.mean < 0.3 * ZS_HORDE);
+		bc_body_place(&s->p[0].body, s->truth, (float)(ZS_X + AT[k]) + 0.5f, (float)ZS_Y + 0.5f, (int)s->tent[0].z, 0);
+		t = zs_tell_wave(s, &r, 100.0);
+		printf("the sanctuary%s, a man %d from its middle: %s at %.0f s; %.1f zombie-seconds in it, %.0f from the crate on the average\n",
+		       pit ? " in a pit" : "", -AT[k], t.dead ? "dead" : "alive", t.over, t.in, t.off);
+		CHECK(t.in < 1.0);
+		if (k < 2) CHECK(!t.dead && s->p[0].hp == 100 && t.off < 15.0);
+		else CHECK(t.dead && t.over < 60.0);
 		bs_free(s);
 	}
+}
+
+/* a man in the open at night, his lamp out: dead at (-1: not in 60 s) */
+static double in_the_dark(int crate)
+{
+	zs_run g = { 1, 0, 1, 10, 0, 1 };
+	bc_rng r;
+	bs_sim *s = zs_wave(&g, 1, &r);
+	double at;
+
+	s->night = 1;
+	bs_set(s, BL_NO_PLAYER, "night.sight=1");
+	/* a good way off, away from where they wait */
+	bc_body_place(&s->p[0].body, s->truth, 2.0f * (float)ZS_X - s->intel[1].x, 2.0f * (float)ZS_Y - s->intel[1].y, ZS_G, 0);
+	if (crate) s->intel_holder[1] = 0;
+	at = zs_tell_wave(s, &r, 60.0).dead ? s->time : -1.0;
+	bs_free(s);
+	return at;
+}
+
+static void carrier(void)
+{
+	double without = in_the_dark(0), with = in_the_dark(1);
+
+	printf("a man in the dark: %s; with the crate, dead at %.0f s\n", without < 0.0 ? "not found" : "found", with);
+	CHECK(without < 0.0);
+	CHECK(with > 0.0);
+}
+
+/* the survivors' bots, six of them, a first wave and a fourth: home most
+ * times (tools/hordegames.c -m: over many) */
+static void run_home(void)
+{
+	enum { GAMES = 3 };
+	int k, home = 0;
+
+	for (k = 0; k < 2 * GAMES; k++) {
+		zs_run g = { 6, 1, k < GAMES ? 1 : 4, k < GAMES ? 1 : 4, k & 1, 0 };
+		bc_rng r;
+		bs_sim *s = zs_wave(&g, (uint32_t)(k + 1), &r);
+		zs_tale t = zs_tell_wave(s, &r, (double)ZS_WAVE);
+
+		printf("wave %d, six bots: the crate taken at %.0f s, home at %.0f s; %d dead, %d zombies killed\n", g.wave, t.taken, t.won, t.dead, t.killed);
+		home += t.won >= 0.0;
+		CHECK(t.in < 2.0);
+		bs_free(s);
+	}
+	CHECK(home >= 2 * GAMES - 1);
 }
 
 int main(void)
@@ -172,7 +213,10 @@ int main(void)
 	safe("plateau, 6 high");
 	kept();
 	ground();
-	march();
+	haven(0);
+	haven(1);
+	carrier();
+	run_home();
 	printf("%d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;
 }

@@ -56,8 +56,9 @@
  * him is in sight (he can be fought); any other is KNOWN, where he is now.
  *
  * A BOT THAT KNOWS WHO SHOWS HIMSELF (knows=shown, per bot) has the same
- * knowing, but only of a man who gives himself away: his lamp lit, or his
- * gun firing -- and for SHOWN_SECS (3) after he stopped. Of anybody else
+ * knowing, but only of a man who gives himself away: his lamp lit, his gun
+ * firing, or an intel in his hands -- and for SHOWN_SECS (3) after he
+ * stopped. Of anybody else
  * it has its eyes and its ears and no more, as any bot: by night, with no
  * lamp and no night vision, nothing. What it knew of a man who went dark
  * is a memory like any other: a place to go and look.
@@ -137,7 +138,9 @@ enum bc_alert { BC_ALERT_CALM = 0, BC_ALERT_SUSPICIOUS = 1, BC_ALERT_ENGAGED = 2
 /* how a visible man is seen */
 enum { BC_SEE_VIEW = 1, BC_SEE_CLOSE = 2, BC_SEE_LIT = 4, BC_SEE_LAMP = 8,
        BC_SEE_KNOWS = 16,      /* not sight: this bot knows where he is (A BOT THAT KNOWS) */
-       BC_SEE_SHOWN = 32 };    /* not sight: he shows himself now, to a bot that knows who does */
+       BC_SEE_SHOWN = 32,      /* not sight: he shows himself now, to a bot that knows who does */
+       BC_SEE_OUT = 64 };      /* not sight: he is where this bot has no entry (nav.h): to it he is as one
+                                  dead, forgotten till he comes out. The caller's to say, in the look */
 
 /* what a bot has beside its eyes */
 enum { BC_GIFT_NIGHT = 1,      /* night vision */

@@ -102,6 +102,7 @@ typedef struct bs_sim {
 	 * made, then, for what takes several voxels, of each of them as a
 	 * BL_B_DESTROY -- those refused stay, the rest are taken one by one */
 	int (*may_edit)(struct bs_sim *s, int by, int x, int y, int z, int action);
+	int (*hurts)(struct bs_sim *s, int pid);        /* may he be hurt where he is (a mode's safe place)? NULL: yes */
 	/* a box where the server refuses digs, and says nothing */
 	int prot, px0, py0, px1, py1;
 
@@ -544,7 +545,7 @@ static inline void bs_hurt(bs_sim *s, int pid, int dmg, int by, bl_vec3 from, in
 	bs_player *p = &s->p[pid];
 	bl_ev_hurt h;
 
-	if (!p->alive) return;
+	if (!p->alive || (s->hurts && !s->hurts(s, pid))) return;
 	p->hp -= dmg;
 	p->hit_by = by;
 	p->hit_at = s->time;
