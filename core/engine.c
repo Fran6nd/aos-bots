@@ -915,12 +915,15 @@ static void bot_died(bc_bot *b)
 	b->fight.target = -1;
 }
 
-static void ev_bot(bc_engine *e, int pid, const bl_ev_bot *ev)
+static void ev_bot(bc_engine *e, int pid, const void *pl, size_t n)
 {
+	bl_ev_bot ev;
 	bc_bot *b = bc_engine_bot(e, pid);
 	int i;
 
-	if (b && b->seed == ev->seed && b->level == ev->level && b->gun == ev->gun)
+	if (n < sizeof ev || pid == BL_NO_PLAYER) return;
+	memcpy(&ev, pl, sizeof ev);
+	if (b && b->seed == ev.seed && b->level == ev.level && b->gun == ev.gun)
 		return;                 /* told again (a new map, an engine back) */
 	if (!b) {
 		for (i = 0; i < e->max_bots && e->bots[i].used; i++)
@@ -947,9 +950,9 @@ static void ev_bot(bc_engine *e, int pid, const bl_ev_bot *ev)
 		b->e = e;
 		b->used = 1;
 		b->pid = (uint8_t)pid;
-		b->level = ev->level < 1 ? 1 : ev->level > 10 ? 10 : ev->level;
-		b->gun = ev->gun;
-		b->seed = ev->seed;
+		b->level = ev.level < 1 ? 1 : ev.level > 10 ? 10 : ev.level;
+		b->gun = ev.gun;
+		b->seed = ev.seed;
 		b->edit = -1;
 		b->mv.search = -1;
 		b->fight.target = -1;
@@ -1186,26 +1189,28 @@ static void map_changed(bc_engine *e, const bc_map_change *c, int by)
 	}
 }
 
-static void ev_ping(bc_engine *e, int by, const bl_ev_ping *ev)
+static void ev_ping(bc_engine *e, int by, const void *pl, size_t n)
 {
+	bl_ev_ping ev;
 	char reason[65];
 	int team, kind, taken = 0, round, pass;
 	bc_ping *pg;
 
-	if (by == BL_NO_PLAYER || !e->have_world)
+	if (n < sizeof ev || by == BL_NO_PLAYER || !e->have_world)
 		return;
+	memcpy(&ev, pl, sizeof ev);
 	team = e->w.players[by].team;
-	memcpy(reason, ev->reason, 64);
+	memcpy(reason, ev.reason, 64);
 	reason[64] = 0;
-	if (bc_order_from_ping(e, by, reason, ev->pos))
+	if (bc_order_from_ping(e, by, reason, ev.pos))
 		return;                 /* a leader's build order, not a place to go */
 	kind = bc_ping_kind(reason);
 	if (kind == BC_PING_NONE || team < 1 || team > 2)
 		return;
 	/* a call to take down what is not the other team's is nobody's */
-	if (kind == BC_PING_DESTROY && !bc_theirs_near(e, team, ev->pos, BC_DESTROY_R))
+	if (kind == BC_PING_DESTROY && !bc_theirs_near(e, team, ev.pos, BC_DESTROY_R))
 		return;
-	pg = bc_board_ping(&e->board, team, by, ev->pos, kind, e->now,
+	pg = bc_board_ping(&e->board, team, by, ev.pos, kind, e->now,
 	                   kind == BC_PING_ENEMY || kind == BC_PING_SUPPRESS ? 15.0 : kind == BC_PING_HELP ? 30.0 :
 	                   kind == BC_PING_DESTROY ? 60.0 : 20.0);
 	if (!pg)
@@ -1237,18 +1242,18 @@ static void ev_ping(bc_engine *e, int by, const bl_ev_ping *ev)
 				tw = b->persona.trait[BC_T_TEAMWORK];
 				if (p->team != team || tw < 0.7f || (b->ping.taken && e->now < b->ping.until))
 					continue;
-				dx = p->pos.x - ev->pos.x; dy = p->pos.y - ev->pos.y;
+				dx = p->pos.x - ev.pos.x; dy = p->pos.y - ev.pos.y;
 				if (kind == BC_PING_SUPPRESS) {
-					float dz = p->pos.z - ev->pos.z;
+					float dz = p->pos.z - ev.pos.z;
 
-					if (!bc_place_in_reach(b, ev->pos))
+					if (!bc_place_in_reach(b, ev.pos))
 						continue;
 					d = sqrtf(dx * dx + dy * dy + dz * dz);
 				} else {
 					d = sqrtf(dx * dx + dy * dy);
 					if (d > e->ping_radius && kind != BC_PING_DESTROY)
 						continue;
-					if (kind == BC_PING_DESTROY && pass == 0 && !bc_theirs_from_here(b, ev->pos, BC_DESTROY_R))
+					if (kind == BC_PING_DESTROY && pass == 0 && !bc_theirs_from_here(b, ev.pos, BC_DESTROY_R))
 						continue;
 				}
 				d /= tw;
@@ -1257,7 +1262,7 @@ static void ev_ping(bc_engine *e, int by, const bl_ev_ping *ev)
 			if (!best)
 				break;
 			best->ping.taken = pg->id;
-			best->ping.pos = ev->pos;
+			best->ping.pos = ev.pos;
 			best->ping.kind = (uint8_t)kind;
 			best->ping.by = (uint8_t)by;
 			best->ping.until = pg->until;
@@ -1299,6 +1304,207 @@ int bc_block_team(const bc_engine *e, int x, int y, int z)
 	return e->have_map ? bc_built_team(e->built, e->map, x, y, z) : 0;
 }
 
+/* Each event has a function: given the payload and its size, it ignores one
+ * too short to be what it says. */
+
+/* a voxel built, dug or gone, and what fell with it */
+static void ev_block(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	bl_ev_block ev;
+	bc_map_change c;
+	int was;
+
+	(void)pid;
+	if (n < sizeof ev || !e->have_map) return;
+	memcpy(&ev, pl, sizeof ev);
+	was = bc_map_solid(e->map, ev.x, ev.y, ev.z);
+	bc_map_change_init(&c, e->chg_cells, BC_CHANGE_CELLS);
+	bc_map_apply(e->map, e->cull, ev.action, ev.x, ev.y, ev.z, &c);
+	if (ev.action == BC_BLOCK_BUILD && !was && bc_map_solid(e->map, ev.x, ev.y, ev.z))
+		bc_built_set(e->built, ev.x, ev.y, ev.z, builder_team(e, ev.by));
+	map_changed(e, &c, ev.by);
+}
+
+static void ev_line(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	bl_ev_line ev;
+	bc_map_change c;
+	int k, team;
+
+	(void)pid;
+	if (n < sizeof ev || !e->have_map) return;
+	memcpy(&ev, pl, sizeof ev);
+	if (!bc_map_in(ev.x1, ev.y1, ev.z1) || !bc_map_in(ev.x2, ev.y2, ev.z2)) return;
+	/* every voxel of it that was air (block_line builds no other) */
+	bc_map_change_init(&c, e->chg_cells, BC_CHANGE_CELLS);
+	bc_map_line(e->map, ev.x1, ev.y1, ev.z1, ev.x2, ev.y2, ev.z2, &c);
+	team = builder_team(e, ev.by);
+	for (k = 0; k < c.n; k++)
+		if (c.cells[k] & BC_CELL_BUILT)
+			bc_built_set(e->built, (int)(c.cells[k] & 511u), (int)((c.cells[k] >> 9) & 511u),
+			             (int)((c.cells[k] >> 18) & 63u), team);
+}
+
+/* a man of `team` dropping beside a bot of it tells it it is under fire */
+static void dropped_beside(bc_engine *e, int pid, int team, int killer)
+{
+	int i;
+
+	for (i = 0; i < e->max_bots; i++) {
+		bc_bot *b = &e->bots[i];
+		const bl_player *m;
+		float dx, dy;
+
+		if (!b->used || !b->alive || b->pid == pid) continue;
+		m = &e->w.players[b->pid];
+		if (m->team != team) continue;
+		dx = m->pos.x - e->w.players[pid].pos.x; dy = m->pos.y - e->w.players[pid].pos.y;
+		if (dx * dx + dy * dy > 12.0f * 12.0f) continue;
+		bc_senses_shot_at(&b->senses, &b->rng, &e->w, b->pid, b->level,
+		                  e->w.players[killer].pos, killer, 2, e->now);
+		if (b->senses.fire_since == e->now) b->jolt = 1;
+	}
+}
+
+static void ev_kill(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	bl_ev_kill ev;
+	bc_bot *kb;
+	int team, i, old = 0;
+
+	if (pid == BL_NO_PLAYER || !e->have_world) return;
+	team = e->w.players[pid].team;
+	if (team < 1 || team > 2) return;
+	bc_leaders_died(e, pid);
+	/* where a team's man died is a place its routes shy from (aosbot) */
+	for (i = 1; i < BC_DANGER_MAX; i++)
+		if (e->danger_at[team - 1][i] < e->danger_at[team - 1][old]) old = i;
+	e->danger[team - 1][old].x = e->w.players[pid].pos.x;
+	e->danger[team - 1][old].y = e->w.players[pid].pos.y;
+	e->danger[team - 1][old].radius = 9.0f;
+	e->danger[team - 1][old].weight = 3.0f;
+	e->danger_at[team - 1][old] = e->now;
+	e->board.spot[2 - team][pid].at = e->board.spot[2 - team][pid].since = -1e9;
+	if (n < sizeof ev) return;
+	memcpy(&ev, pl, sizeof ev);
+	kb = ev.killer != pid ? bc_engine_bot(e, ev.killer) : NULL;
+	if (kb && kb->alive) kb->kills++;
+	if (ev.killer != BL_NO_PLAYER && e->w.players[ev.killer].team != team)
+		dropped_beside(e, pid, team, ev.killer);
+}
+
+static void ev_hurt(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	bl_ev_hurt ev;
+	bc_bot *b = bc_engine_bot(e, pid);
+
+	if (n >= sizeof ev && pid != BL_NO_PLAYER) {
+		const bl_player *v = &e->w.players[pid];
+
+		memcpy(&ev, pl, sizeof ev);
+		e->hurt_by[pid] = ev.by;
+		e->hurt_at[pid] = e->now;
+		/* one of a team hit by a man of the other from beyond the
+		 * fight: the team knows where it came from (the dead man's
+		 * mates saw it) */
+		if (ev.by != BL_NO_PLAYER && v->team >= 1 && v->team <= 2 && e->w.players[ev.by].team != v->team &&
+		    beyond_the_fight(e, v->team, ev.from) &&
+		    /* the one it has is kept while he is remembered: a man of
+		     * the fight a moment out of it does not take his place
+		     * (tdm, the camper's scene: the riflemen of an open fight
+		     * took it a fifth of the time, and the two sent after
+		     * him turned to chase them) */
+		    (e->far_shot[v->team - 1].pid == ev.by || bc_team_far_shooter(e, v->team, NULL) < 0)) {
+			e->far_shot[v->team - 1].pid = ev.by;
+			e->far_shot[v->team - 1].from = ev.from;
+			e->far_shot[v->team - 1].at = e->now;
+		}
+	}
+	if (n < sizeof ev || !b || !b->alive || !e->have_world) return;
+	memcpy(&ev, pl, sizeof ev);
+	bc_senses_hurt(&b->senses, &b->rng, &e->w, pid, b->level, ev.from, ev.by, e->now);
+	b->hit = 1;
+	b->hit_from = ev.from;
+	b->hit_from_valid = b->senses.threat.valid && b->senses.threat.at == e->now;
+	if (b->senses.n_visible == 0 || b->senses.fire_since == e->now)
+		b->jolt = 1;            /* hit from nowhere, or the first of a burst */
+}
+
+static void ev_sound(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	bl_ev_sound ev;
+
+	if (n < sizeof ev) return;
+	memcpy(&ev, pl, sizeof ev);
+	noise_for_all(e, ev.kind, ev.pos, pid);
+	/* a round that passes close is being shot at, hit or not (one
+	 * that struck something on its way did not pass) */
+	if (ev.kind == BL_S_SHOT && pid != BL_NO_PLAYER && e->have_world) {
+		int i;
+
+		for (i = 0; i < e->max_bots; i++) {
+			bc_bot *b = &e->bots[i];
+
+			if (!b->used || !b->alive || !bc_senses_near_miss(e->have_map ? e->map : NULL, &e->w, b->pid, pid, 2.5f))
+				continue;
+			bc_senses_shot_at(&b->senses, &b->rng, &e->w, b->pid, b->level, ev.pos, pid, 1, e->now);
+			if (b->senses.fire_since == e->now) b->jolt = 1;
+		}
+	}
+}
+
+static void ev_grenade(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	bl_ev_grenade ev;
+	int i, slot = -1;
+
+	if (n < sizeof ev || pid == BL_NO_PLAYER || !e->have_world) return;
+	memcpy(&ev, pl, sizeof ev);
+	/* a slot burst already, else a new one; with every one live (more
+	 * than three a player: a restock between throws) the one to burst
+	 * first gives way, said */
+	for (i = 0; i < e->nnades && slot < 0; i++)
+		if (!e->nades[i].valid || e->nades[i].at < e->now) slot = i;
+	if (slot < 0 && e->nnades < BC_GRENADES_MAX)
+		slot = e->nnades++;
+	if (slot < 0) {
+		for (slot = 0, i = 1; i < BC_GRENADES_MAX; i++)
+			if (e->nades[i].at < e->nades[slot].at) slot = i;
+		bc_engine_log(e, 2, "grenade of #%d: %d live already; the one to burst first is forgotten",
+		              pid, BC_GRENADES_MAX);
+	}
+	e->nades[slot].burst = bc_grenade_fly(e->have_map ? e->map : NULL, ev.pos, ev.vel, ev.fuse);
+	e->nades[slot].born = e->now;
+	e->nades[slot].at = e->now + (double)ev.fuse;
+	e->nades[slot].team = e->w.players[pid].team;
+	e->nades[slot].valid = 1;
+}
+
+/* key=value (settings.h) */
+static void ev_set(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	char text[BL_RECORD_MAX];
+
+	if (n == 0 || n >= sizeof text) return;
+	memcpy(text, pl, n);
+	text[n] = 0;
+	bc_settings_event(e, pid, text);
+}
+
+static void ev_order(bc_engine *e, int pid, const void *pl, size_t n)
+{
+	bl_ev_order ev;
+	bc_bot *b = bc_engine_bot(e, pid);
+
+	if (n < sizeof ev || !b) return;
+	memcpy(&ev, pl, sizeof ev);
+	b->order.order = ev.order;
+	b->order.target = ev.target;
+	b->order.pos = ev.pos;
+	b->order.until = ev.secs > 0.0f ? e->now + (double)ev.secs : -1.0;
+	b->jolt = 1;
+}
+
 void bc_engine_event(bc_engine *e, const bl_record *rec)
 {
 	const void *pl = rec + 1;
@@ -1306,210 +1512,18 @@ void bc_engine_event(bc_engine *e, const bl_record *rec)
 	int pid = rec->pid;
 
 	switch (rec->type) {
-	case BL_EV_BLOCK: {
-		bl_ev_block ev;
-		bc_map_change c;
-
-		int was;
-
-		if (n < sizeof ev || !e->have_map) break;
-		memcpy(&ev, pl, sizeof ev);
-		was = bc_map_solid(e->map, ev.x, ev.y, ev.z);
-		bc_map_change_init(&c, e->chg_cells, BC_CHANGE_CELLS);
-		bc_map_apply(e->map, e->cull, ev.action, ev.x, ev.y, ev.z, &c);
-		if (ev.action == BC_BLOCK_BUILD && !was && bc_map_solid(e->map, ev.x, ev.y, ev.z))
-			bc_built_set(e->built, ev.x, ev.y, ev.z, builder_team(e, ev.by));
-		map_changed(e, &c, ev.by);
-		break;
-	}
-	case BL_EV_LINE: {
-		bl_ev_line ev;
-		bc_map_change c;
-		int k, team;
-
-		if (n < sizeof ev || !e->have_map) break;
-		memcpy(&ev, pl, sizeof ev);
-		if (!bc_map_in(ev.x1, ev.y1, ev.z1) || !bc_map_in(ev.x2, ev.y2, ev.z2)) break;
-		/* every voxel of it that was air (block_line builds no other) */
-		bc_map_change_init(&c, e->chg_cells, BC_CHANGE_CELLS);
-		bc_map_line(e->map, ev.x1, ev.y1, ev.z1, ev.x2, ev.y2, ev.z2, &c);
-		team = builder_team(e, ev.by);
-		for (k = 0; k < c.n; k++)
-			if (c.cells[k] & BC_CELL_BUILT)
-				bc_built_set(e->built, (int)(c.cells[k] & 511u), (int)((c.cells[k] >> 9) & 511u),
-				             (int)((c.cells[k] >> 18) & 63u), team);
-		break;
-	}
-	case BL_EV_KILL: {
-		int team, i, old = 0;
-
-		if (pid == BL_NO_PLAYER || !e->have_world) break;
-		team = e->w.players[pid].team;
-		if (team < 1 || team > 2) break;
-		bc_leaders_died(e, pid);
-		/* where a team's man died is a place its routes shy from (aosbot) */
-		for (i = 1; i < BC_DANGER_MAX; i++)
-			if (e->danger_at[team - 1][i] < e->danger_at[team - 1][old]) old = i;
-		e->danger[team - 1][old].x = e->w.players[pid].pos.x;
-		e->danger[team - 1][old].y = e->w.players[pid].pos.y;
-		e->danger[team - 1][old].radius = 9.0f;
-		e->danger[team - 1][old].weight = 3.0f;
-		e->danger_at[team - 1][old] = e->now;
-		e->board.spot[2 - team][pid].at = e->board.spot[2 - team][pid].since = -1e9;
-		{
-			bl_ev_kill ev;
-			bc_bot *kb;
-
-			if (n < sizeof ev) break;
-			memcpy(&ev, pl, sizeof ev);
-			kb = ev.killer != pid ? bc_engine_bot(e, ev.killer) : NULL;
-			if (kb && kb->alive) kb->kills++;
-			/* a man dropping beside a bot tells it it is under fire */
-			if (ev.killer != BL_NO_PLAYER && e->w.players[ev.killer].team != team)
-				for (i = 0; i < e->max_bots; i++) {
-					bc_bot *b = &e->bots[i];
-					const bl_player *m;
-					float dx, dy;
-
-					if (!b->used || !b->alive || b->pid == pid) continue;
-					m = &e->w.players[b->pid];
-					if (m->team != team) continue;
-					dx = m->pos.x - e->w.players[pid].pos.x; dy = m->pos.y - e->w.players[pid].pos.y;
-					if (dx * dx + dy * dy > 12.0f * 12.0f) continue;
-					bc_senses_shot_at(&b->senses, &b->rng, &e->w, b->pid, b->level,
-					                  e->w.players[ev.killer].pos, ev.killer, 2, e->now);
-					if (b->senses.fire_since == e->now) b->jolt = 1;
-				}
-		}
-		break;
-	}
-	case BL_EV_HURT: {
-		bl_ev_hurt ev;
-		bc_bot *b = bc_engine_bot(e, pid);
-
-		if (n >= sizeof ev && pid != BL_NO_PLAYER) {
-			const bl_player *v = &e->w.players[pid];
-
-			memcpy(&ev, pl, sizeof ev);
-			e->hurt_by[pid] = ev.by;
-			e->hurt_at[pid] = e->now;
-			/* one of a team hit by a man of the other from beyond the
-			 * fight: the team knows where it came from (the dead man's
-			 * mates saw it) */
-			if (ev.by != BL_NO_PLAYER && v->team >= 1 && v->team <= 2 && e->w.players[ev.by].team != v->team &&
-			    beyond_the_fight(e, v->team, ev.from) &&
-			    /* the one it has is kept while he is remembered: a man of
-			     * the fight a moment out of it does not take his place
-			     * (tdm, the camper's scene: the riflemen of an open fight
-			     * took it a fifth of the time, and the two sent after
-			     * him turned to chase them) */
-			    (e->far_shot[v->team - 1].pid == ev.by || bc_team_far_shooter(e, v->team, NULL) < 0)) {
-				e->far_shot[v->team - 1].pid = ev.by;
-				e->far_shot[v->team - 1].from = ev.from;
-				e->far_shot[v->team - 1].at = e->now;
-			}
-		}
-		if (n < sizeof ev || !b || !b->alive || !e->have_world) break;
-		memcpy(&ev, pl, sizeof ev);
-		bc_senses_hurt(&b->senses, &b->rng, &e->w, pid, b->level, ev.from, ev.by, e->now);
-		b->hit = 1;
-		b->hit_from = ev.from;
-		b->hit_from_valid = b->senses.threat.valid && b->senses.threat.at == e->now;
-		if (b->senses.n_visible == 0 || b->senses.fire_since == e->now)
-			b->jolt = 1;            /* hit from nowhere, or the first of a burst */
-		break;
-	}
-	case BL_EV_SOUND: {
-		bl_ev_sound ev;
-
-		if (n < sizeof ev) break;
-		memcpy(&ev, pl, sizeof ev);
-		noise_for_all(e, ev.kind, ev.pos, pid);
-		/* a round that passes close is being shot at, hit or not (one
-		 * that struck something on its way did not pass) */
-		if (ev.kind == BL_S_SHOT && pid != BL_NO_PLAYER && e->have_world) {
-			int i;
-
-			for (i = 0; i < e->max_bots; i++) {
-				bc_bot *b = &e->bots[i];
-
-				if (!b->used || !b->alive || !bc_senses_near_miss(e->have_map ? e->map : NULL, &e->w, b->pid, pid, 2.5f))
-					continue;
-				bc_senses_shot_at(&b->senses, &b->rng, &e->w, b->pid, b->level, ev.pos, pid, 1, e->now);
-				if (b->senses.fire_since == e->now) b->jolt = 1;
-			}
-		}
-		break;
-	}
-	case BL_EV_GRENADE: {
-		bl_ev_grenade ev;
-		int i, slot = -1;
-
-		if (n < sizeof ev || pid == BL_NO_PLAYER || !e->have_world) break;
-		memcpy(&ev, pl, sizeof ev);
-		/* a slot burst already, else a new one; with every one live (more
-		 * than three a player: a restock between throws) the one to burst
-		 * first gives way, said */
-		for (i = 0; i < e->nnades && slot < 0; i++)
-			if (!e->nades[i].valid || e->nades[i].at < e->now) slot = i;
-		if (slot < 0 && e->nnades < BC_GRENADES_MAX)
-			slot = e->nnades++;
-		if (slot < 0) {
-			for (slot = 0, i = 1; i < BC_GRENADES_MAX; i++)
-				if (e->nades[i].at < e->nades[slot].at) slot = i;
-			bc_engine_log(e, 2, "grenade of #%d: %d live already; the one to burst first is forgotten",
-			              pid, BC_GRENADES_MAX);
-		}
-		e->nades[slot].burst = bc_grenade_fly(e->have_map ? e->map : NULL, ev.pos, ev.vel, ev.fuse);
-		e->nades[slot].born = e->now;
-		e->nades[slot].at = e->now + (double)ev.fuse;
-		e->nades[slot].team = e->w.players[pid].team;
-		e->nades[slot].valid = 1;
-		break;
-	}
-	case BL_EV_PING: {
-		bl_ev_ping ev;
-
-		if (n < sizeof ev) break;
-		memcpy(&ev, pl, sizeof ev);
-		ev_ping(e, pid, &ev);
-		break;
-	}
-	case BL_EV_BOT: {
-		bl_ev_bot ev;
-
-		if (n < sizeof ev || pid == BL_NO_PLAYER) break;
-		memcpy(&ev, pl, sizeof ev);
-		ev_bot(e, pid, &ev);
-		break;
-	}
-	case BL_EV_UNBOT:
-		ev_unbot(e, pid);
-		break;
-	case BL_EV_SET: {
-		char text[BL_RECORD_MAX];
-
-		if (n == 0 || n >= sizeof text) break;
-		memcpy(text, pl, n);
-		text[n] = 0;
-		bc_settings_event(e, pid, text);
-		break;
-	}
-	case BL_EV_ORDER: {
-		bl_ev_order ev;
-		bc_bot *b = bc_engine_bot(e, pid);
-
-		if (n < sizeof ev || !b) break;
-		memcpy(&ev, pl, sizeof ev);
-		b->order.order = ev.order;
-		b->order.target = ev.target;
-		b->order.pos = ev.pos;
-		b->order.until = ev.secs > 0.0f ? e->now + (double)ev.secs : -1.0;
-		b->jolt = 1;
-		break;
-	}
-	default:
-		break;
+	case BL_EV_BLOCK:   ev_block(e, pid, pl, n); break;
+	case BL_EV_LINE:    ev_line(e, pid, pl, n); break;
+	case BL_EV_KILL:    ev_kill(e, pid, pl, n); break;
+	case BL_EV_HURT:    ev_hurt(e, pid, pl, n); break;
+	case BL_EV_SOUND:   ev_sound(e, pid, pl, n); break;
+	case BL_EV_GRENADE: ev_grenade(e, pid, pl, n); break;
+	case BL_EV_PING:    ev_ping(e, pid, pl, n); break;
+	case BL_EV_BOT:     ev_bot(e, pid, pl, n); break;
+	case BL_EV_UNBOT:   ev_unbot(e, pid); break;
+	case BL_EV_SET:     ev_set(e, pid, pl, n); break;
+	case BL_EV_ORDER:   ev_order(e, pid, pl, n); break;
+	default: break;
 	}
 }
 
@@ -2144,41 +2158,49 @@ static uint8_t stop_keys(const bc_body *body, bl_vec3 ori)
 	return bc_footing_stop(body, o);
 }
 
-static void act(bc_engine *e, bc_bot *b, float dt)
-{
-	const bl_player *me = bc_me(b);
+/* ONE BOT'S ACT, what its parts hand on to one another: what the route
+ * wants, what the head is on, and the intent as it takes shape */
+typedef struct act_now {
 	bc_body body;
-	bc_nav_cmd cmd;
+	bc_nav_cmd cmd;         /* the follower's, when nav */
+	int nav;                /* the route drives it */
+	int precise;            /* ... on a move or an edit that needs the follower's facing */
+	int flying;             /* ... off the ground on a jump or a drop */
+	int look, look_pid;     /* BC_LOOK_*, and at whom */
+	bl_vec3 look_at;        /* ... or at what */
+	int heading;            /* the head is on the route's heading (bc_look_heading) */
+	int on_target;          /* the aim is on the man looked at ... */
+	float dist;             /* ... this far off */
+	int wished;             /* the keys are a skill's own walk to a spot (BC_MOVE_FREE), which
+	                         * the skill that asked for it answers for (FOOTING, act_footing) */
 	bc_aim_out out;
-	bc_aim_events ev;
-	bc_aim_v3 eye, cur;
-	bl_vec3 ori, look_at = b->wish.look_at;
-	uint8_t keys = 0, mouse = 0, flags = BL_I_VALID, tool = b->wish.tool;
-	int nav, precise = 0, flying = 0, look = b->wish.look, look_pid = b->wish.look_pid, on_target = 0, heading = 0;
-	/* wished: the keys are a skill's own walk to a spot (BC_MOVE_FREE), which the
-	 * skill that asked for it answers for (FOOTING, below) */
-	int wished = 0;
-	uint8_t keys_before;
-	float dist = 1e9f, dx, dy, dz, wx = 0.0f, wy = 0.0f;
-	bc_v3 face;
+	bl_vec3 ori;
+	uint8_t keys, mouse, flags, tool;
+} act_now;
 
-	memset(&out, 0, sizeof out);
-	bc_body_of(me, &body);
-
-	/* --- the route */
-	nav = bc_mover_act(b, &body, &cmd);
-	if (nav) {
+/* THE ROUTE: the follower's command, and what it asks of the head */
+static void act_route(bc_bot *b, act_now *a)
+{
+	a->nav = bc_mover_act(b, &a->body, &a->cmd);
+	if (a->nav) {
 		/* past the last step (braking at the end) is no move that needs
 		 * the facing: the head is not snapped round to the follower's */
-		int kind = cmd.step >= 0 && cmd.step < b->mv.route.n ? b->mv.route.steps[cmd.step].kind : BC_NAV_WALK;
+		int kind = a->cmd.step >= 0 && a->cmd.step < b->mv.route.n ? b->mv.route.steps[a->cmd.step].kind : BC_NAV_WALK;
 
-		precise = cmd.edit != BC_NAV_EDIT_NONE ||
-		          !(kind == BC_NAV_WALK || kind == BC_NAV_SPRINT || kind == BC_NAV_CROUCH);
+		a->precise = a->cmd.edit != BC_NAV_EDIT_NONE ||
+		             !(kind == BC_NAV_WALK || kind == BC_NAV_SPRINT || kind == BC_NAV_CROUCH);
 		/* off the ground on a jump or a drop the keys hardly steer the
-		 * body: the head may stay on a man (below) */
-		flying = cmd.edit == BC_NAV_EDIT_NONE && body.airborne &&
-		         (kind == BC_NAV_JUMP || kind == BC_NAV_RUNJUMP || kind == BC_NAV_DROP);
+		 * body: the head may stay on a man (act_look) */
+		a->flying = a->cmd.edit == BC_NAV_EDIT_NONE && a->body.airborne &&
+		            (kind == BC_NAV_JUMP || kind == BC_NAV_RUNJUMP || kind == BC_NAV_DROP);
 	}
+}
+
+/* WHAT IT LOOKS AT: the wish's, unless an item's aim, the road or its walk
+ * have a say */
+static void act_look(bc_engine *e, bc_bot *b, act_now *a)
+{
+	const bl_player *me = bc_me(b);
 
 	/* --- an item's aim, kept on its man for the time it asked */
 	if (e->now < b->guide.until) {
@@ -2187,36 +2209,36 @@ static void act(bc_engine *e, bc_bot *b, float dt)
 		if (g >= 0 && e->w.players[g].state != BL_ALIVE) {
 			b->guide.until = 0.0;
 		} else if (g >= 0 && b->senses.k[g].visible) {
-			look = BC_LOOK_TARGET;
-			look_pid = g;
+			a->look = BC_LOOK_TARGET;
+			a->look_pid = g;
 		} else {
-			look = BC_LOOK_POINT;
-			look_at = g >= 0 ? b->senses.k[g].pos : b->guide.at;
+			a->look = BC_LOOK_POINT;
+			a->look_at = g >= 0 ? b->senses.k[g].pos : b->guide.at;
 		}
 	}
-	if (look == BC_LOOK_TARGET && (look_pid < 0 || e->w.players[look_pid].state != BL_ALIVE))
-		look = BC_LOOK_AHEAD;
+	if (a->look == BC_LOOK_TARGET && (a->look_pid < 0 || e->w.players[a->look_pid].state != BL_ALIVE))
+		a->look = BC_LOOK_AHEAD;
 	/* a man in its sights while it is in the air: it keeps aiming at him,
 	 * and may fire (it used to look where it jumped and start over on
 	 * landing) */
-	if (precise && flying && look == BC_LOOK_TARGET)
-		precise = 0;
+	if (a->precise && a->flying && a->look == BC_LOOK_TARGET)
+		a->precise = 0;
 	/* travelling with nothing to aim at: the head is its own (skill_look.c) */
 	b->gaze.free = 0;
-	if (nav && !precise && look == BC_LOOK_AHEAD && !e->gaze_off) {
-		heading = bc_look_travel(b, &cmd, &look_at);
-		b->gaze.free = heading != 0;
-		if (heading == 1) look = BC_LOOK_POINT;
-		heading = heading == 2;
+	if (a->nav && !a->precise && a->look == BC_LOOK_AHEAD && !e->gaze_off) {
+		a->heading = bc_look_travel(b, &a->cmd, &a->look_at);
+		b->gaze.free = a->heading != 0;
+		if (a->heading == 1) a->look = BC_LOOK_POINT;
+		a->heading = a->heading == 2;
 	}
 	/* walked by hand (no route: a bound begun, a pace, somewhere else for
 	 * a moment) with nothing to look at: the way it walks */
-	if (!nav && look == BC_LOOK_AHEAD && b->wish.move == BC_MOVE_FREE && !e->gaze_off &&
+	if (!a->nav && a->look == BC_LOOK_AHEAD && b->wish.move == BC_MOVE_FREE && !e->gaze_off &&
 	    (b->wish.mx != 0.0f || b->wish.my != 0.0f)) {
-		look = BC_LOOK_POINT;
-		look_at = me->pos;
-		look_at.x += b->wish.mx * 8.0f;
-		look_at.y += b->wish.my * 8.0f;
+		a->look = BC_LOOK_POINT;
+		a->look_at = me->pos;
+		a->look_at.x += b->wish.mx * 8.0f;
+		a->look_at.y += b->wish.my * 8.0f;
 	}
 
 	/* A VIEW: standing, looking at a point it cannot see past a wall a few
@@ -2224,123 +2246,160 @@ static void act(bc_engine *e, bc_bot *b, float dt)
 	 * sweep, wherever it stands): the nearest way round from there it can
 	 * see open ground -- a man posted to watch watches (the owner: "0
 	 * percent stale bots"; a guard looked into a hill for minutes) */
-	if (!nav && look == BC_LOOK_POINT && b->wish.move == BC_MOVE_NONE && e->now >= b->guide.until && e->have_map &&
+	if (!a->nav && a->look == BC_LOOK_POINT && b->wish.move == BC_MOVE_NONE && e->now >= b->guide.until && e->have_map &&
 	    !b->wish.fire_place)        /* (a place it fires at is looked at: it is in its sight) */
-		look_open(e, me->pos, me->ori, &look_at);
+		look_open(e, me->pos, me->ori, &a->look_at);
+}
 
-	/* --- the head */
+/* the head is the follower's: its facing, as it wants it */
+static void act_head_route(bc_bot *b, act_now *a, float dt)
+{
+	bc_aim_v3 o;
+	float l = sqrtf(a->cmd.ori.x * a->cmd.ori.x + a->cmd.ori.y * a->cmd.ori.y + a->cmd.ori.z * a->cmd.ori.z);
+
+	if (l > 1e-4f) { o.x = a->cmd.ori.x / l; o.y = a->cmd.ori.y / l; o.z = a->cmd.ori.z / l; }
+	else o = b->aim.ori;
+	if (a->heading)
+		o = bc_look_heading(b, o, dt);  /* on the heading, turned to it as a head turns */
+	bc_aim_snap(&b->aim, o);
+	b->aim.ori = o;
+	a->ori.x = o.x; a->ori.y = o.y; a->ori.z = o.z;
+	a->keys = a->heading ? remap_keys(a->cmd.keys, a->cmd.ori, a->ori, 0) : a->cmd.keys;
+}
+
+/* the head is the aim model's: on a man, on a point, or on nothing */
+static void act_head_aim(bc_engine *e, bc_bot *b, act_now *a, const bc_aim_events *ev, float dt)
+{
+	const bl_player *me = bc_me(b);
+	const bc_aim_v3 cur = b->aim.ori;
+	bc_aim_v3 eye;
+	int firing = e->now < b->fight.burst_until;
+
 	eye.x = me->pos.x; eye.y = me->pos.y; eye.z = me->pos.z;
-	cur = b->aim.ori;
+	if (a->look == BC_LOOK_TARGET) {
+		const bl_player *t = &e->w.players[a->look_pid];
+		bc_aim_target tg;
+		float dx, dy, dz;
+
+		tg.pos.x = t->pos.x; tg.pos.y = t->pos.y; tg.pos.z = t->pos.z;
+		tg.vel.x = t->vel.x * 32.0f; tg.vel.y = t->vel.y * 32.0f; tg.vel.z = t->vel.z * 32.0f;
+		tg.crouched = (t->flags & BL_F_CROUCH) != 0;
+		tg.airborne = (t->flags & BL_F_AIRBORNE) != 0;
+		tg.id = a->look_pid;
+		bc_aim_step(&b->aim, &b->rng, dt, eye, cur, &tg, ev, firing, &a->out);
+		a->on_target = a->out.on_target;
+		dx = t->pos.x - me->pos.x; dy = t->pos.y - me->pos.y; dz = t->pos.z - me->pos.z;
+		a->dist = sqrtf(dx * dx + dy * dy + dz * dz);
+	} else if (a->look == BC_LOOK_POINT) {
+		bc_aim_v3 pt;
+
+		pt.x = a->look_at.x; pt.y = a->look_at.y; pt.z = a->look_at.z;
+		bc_aim_step_point(&b->aim, &b->rng, dt, eye, cur, pt, ev, 0, &a->out);
+	} else {
+		bc_aim_step(&b->aim, &b->rng, dt, eye, cur, NULL, ev, 0, &a->out);
+	}
+	a->ori.x = a->out.ori.x; a->ori.y = a->out.ori.y; a->ori.z = a->out.ori.z;
+}
+
+/* THE KEYS OF A BOT WITH NO ROUTE under it, for the way it faces */
+static void act_walk(bc_engine *e, bc_bot *b, act_now *a)
+{
+	float wx = 0.0f, wy = 0.0f;
+	int want = b->wish.crouch;
+
+	if (a->look == BC_LOOK_TARGET && a->look_pid == b->wish.fire_pid && e->now < b->fight.ff_until &&
+	    !a->body.airborne && bc_fight_clear_line(b, a->dist, &wx, &wy)) {
+		/* A TEAM-MATE IN THE LINE, and it holds its fire for him:
+		 * across the line, to a clear one -- not standing behind him
+		 * (where it stands or how it strafes, it is not shooting) */
+		a->keys = bc_keys_toward(wx, wy, a->ori, b->keys_prev);
+	} else if (b->wish.move == BC_MOVE_FREE) {
+		a->keys = bc_keys_toward(b->wish.mx, b->wish.my, a->ori, b->keys_prev);
+		if (b->wish.sprint && a->keys == BL_K_FORWARD)
+			a->keys |= BL_K_SPRINT;
+		a->wished = !b->wish.footing;
+		if (b->wish.mx == 0.0f && b->wish.my == 0.0f)
+			a->keys = stop_keys(&a->body, a->ori);   /* no way it would walk: it stands */
+	} else if (waiting_for_route(b, &a->body, &wx, &wy)) {
+		/* WAITING FOR A ROUTE is not standing: on toward the goal */
+		a->keys = bc_keys_toward(wx, wy, a->ori, b->keys_prev);
+	} else if (!a->body.airborne && !(b->wish.move == BC_MOVE_GOTO && b->mv.exact) &&
+	           (b->wish.tool == BL_TOOL_GUN || b->wish.tool == BL_TOOL_GRENADE) && bc_crowd_away(b, &wx, &wy)) {
+		/* STANDING IN A TEAM-MATE: out of him (a place to stand that
+		 * is a floor for a reason -- an exact goal asked for, an
+		 * edit's stand with the block or spade in hand -- is kept:
+		 * the other steps off) */
+		a->keys = bc_keys_toward(wx, wy, a->ori, b->keys_prev);
+	} else {
+		a->keys = stop_keys(&a->body, a->ori);
+	}
+	/* crouch only changes on the ground, and only up where there is room
+	 * (body.h) */
+	if (a->body.airborne) want = (a->body.keys & BC_K_CROUCH) != 0;
+	else if (!want && (a->body.keys & BC_K_CROUCH) && !bc_body_can_stand(&a->body, e->map)) want = 1;
+	if (want) a->keys |= BL_K_CROUCH;
+	if (b->wish.sneak) a->keys |= BL_K_SNEAK;
+	if (b->wish.jump && !a->body.airborne) a->keys |= BL_K_JUMP;
+}
+
+/* THE HEAD, and the keys for the way it faces */
+static void act_head(bc_engine *e, bc_bot *b, act_now *a, float dt)
+{
+	bc_aim_events ev;
+
 	ev.hit = b->hit;
 	ev.hit_from.x = b->hit_from.x; ev.hit_from.y = b->hit_from.y; ev.hit_from.z = b->hit_from.z;
 	ev.hit_from_valid = b->hit_from_valid;
 	b->hit = 0;
-	if (nav && (precise || look == BC_LOOK_AHEAD)) {
-		bc_aim_v3 o;
-		float l = sqrtf(cmd.ori.x * cmd.ori.x + cmd.ori.y * cmd.ori.y + cmd.ori.z * cmd.ori.z);
-
-		if (l > 1e-4f) { o.x = cmd.ori.x / l; o.y = cmd.ori.y / l; o.z = cmd.ori.z / l; }
-		else o = cur;
-		if (heading)
-			o = bc_look_heading(b, o, dt);  /* on the heading, turned to it as a head turns */
-		bc_aim_snap(&b->aim, o);
-		b->aim.ori = o;
-		ori.x = o.x; ori.y = o.y; ori.z = o.z;
-		keys = heading ? remap_keys(cmd.keys, cmd.ori, ori, 0) : cmd.keys;
+	if (a->nav && (a->precise || a->look == BC_LOOK_AHEAD)) {
+		act_head_route(b, a, dt);
 	} else {
-		int firing = e->now < b->fight.burst_until;
-
-		if (look == BC_LOOK_TARGET) {
-			const bl_player *t = &e->w.players[look_pid];
-			bc_aim_target tg;
-
-			tg.pos.x = t->pos.x; tg.pos.y = t->pos.y; tg.pos.z = t->pos.z;
-			tg.vel.x = t->vel.x * 32.0f; tg.vel.y = t->vel.y * 32.0f; tg.vel.z = t->vel.z * 32.0f;
-			tg.crouched = (t->flags & BL_F_CROUCH) != 0;
-			tg.airborne = (t->flags & BL_F_AIRBORNE) != 0;
-			tg.id = look_pid;
-			bc_aim_step(&b->aim, &b->rng, dt, eye, cur, &tg, &ev, firing, &out);
-			on_target = out.on_target;
-			dx = t->pos.x - me->pos.x; dy = t->pos.y - me->pos.y; dz = t->pos.z - me->pos.z;
-			dist = sqrtf(dx * dx + dy * dy + dz * dz);
-		} else if (look == BC_LOOK_POINT) {
-			bc_aim_v3 pt;
-
-			pt.x = look_at.x; pt.y = look_at.y; pt.z = look_at.z;
-			bc_aim_step_point(&b->aim, &b->rng, dt, eye, cur, pt, &ev, 0, &out);
-		} else {
-			bc_aim_step(&b->aim, &b->rng, dt, eye, cur, NULL, &ev, 0, &out);
-		}
-		ori.x = out.ori.x; ori.y = out.ori.y; ori.z = out.ori.z;
-		if (nav) {
-			keys = remap_keys(cmd.keys, cmd.ori, ori, look == BC_LOOK_TARGET);
-		} else if (look == BC_LOOK_TARGET && look_pid == b->wish.fire_pid && e->now < b->fight.ff_until &&
-		           !body.airborne && bc_fight_clear_line(b, dist, &wx, &wy)) {
-			/* A TEAM-MATE IN THE LINE, and it holds its fire for him:
-			 * across the line, to a clear one -- not standing behind him
-			 * (where it stands or how it strafes, it is not shooting) */
-			keys = bc_keys_toward(wx, wy, ori, b->keys_prev);
-		} else if (b->wish.move == BC_MOVE_FREE) {
-			keys = bc_keys_toward(b->wish.mx, b->wish.my, ori, b->keys_prev);
-			if (b->wish.sprint && keys == BL_K_FORWARD)
-				keys |= BL_K_SPRINT;
-			wished = !b->wish.footing;
-			if (b->wish.mx == 0.0f && b->wish.my == 0.0f)
-				keys = stop_keys(&body, ori);   /* no way it would walk: it stands */
-		} else if (waiting_for_route(b, &body, &wx, &wy)) {
-			/* WAITING FOR A ROUTE is not standing: on toward the goal */
-			keys = bc_keys_toward(wx, wy, ori, b->keys_prev);
-		} else if (!body.airborne && !(b->wish.move == BC_MOVE_GOTO && b->mv.exact) &&
-		           (b->wish.tool == BL_TOOL_GUN || b->wish.tool == BL_TOOL_GRENADE) && bc_crowd_away(b, &wx, &wy)) {
-			/* STANDING IN A TEAM-MATE: out of him (a place to stand that
-			 * is a floor for a reason -- an exact goal asked for, an
-			 * edit's stand with the block or spade in hand -- is kept:
-			 * the other steps off) */
-			keys = bc_keys_toward(wx, wy, ori, b->keys_prev);
-		} else {
-			keys = stop_keys(&body, ori);
-		}
-		if (!nav) {
-			/* crouch only changes on the ground, and only up where
-			 * there is room (body.h) */
-			int want = b->wish.crouch;
-
-			if (body.airborne) want = (body.keys & BC_K_CROUCH) != 0;
-			else if (!want && (body.keys & BC_K_CROUCH) && !bc_body_can_stand(&body, e->map)) want = 1;
-			if (want) keys |= BL_K_CROUCH;
-			if (b->wish.sneak) keys |= BL_K_SNEAK;
-			if (b->wish.jump && !body.airborne) keys |= BL_K_JUMP;
-		}
+		act_head_aim(e, b, a, &ev, dt);
+		if (a->nav)
+			a->keys = remap_keys(a->cmd.keys, a->cmd.ori, a->ori, a->look == BC_LOOK_TARGET);
+		else
+			act_walk(e, b, a);
 	}
 	b->wish.jump = 0;
+}
 
-	/* --- the tool, the trigger */
-	if (nav && cmd.edit != BC_NAV_EDIT_NONE)
-		tool = b->mv.edit_tool;
+/* THE TOOL, THE TRIGGER, the reload, the lamp */
+static void act_tool(bc_engine *e, bc_bot *b, act_now *a)
+{
+	const bl_player *me = bc_me(b);
+
+	if (a->nav && a->cmd.edit != BC_NAV_EDIT_NONE)
+		a->tool = b->mv.edit_tool;
 	else if (e->now < b->mv.tool_grace && b->wish.fire_pid < 0 && b->mv.edit_tool != BL_TOOL_GUN &&
 	         b->wish.move == BC_MOVE_GOTO)
-		tool = b->mv.edit_tool;
-	if ((b->out.keys & BL_K_SPRINT) && !(keys & BL_K_SPRINT))
+		a->tool = b->mv.edit_tool;
+	if ((b->out.keys & BL_K_SPRINT) && !(a->keys & BL_K_SPRINT))
 		b->fight.fire_block_until = e->now + 0.28;      /* aosbot kGunUpSec */
-	if (tool == b->wish.tool && look == BC_LOOK_TARGET && look_pid == b->wish.fire_pid)
-		mouse = bc_fight_trigger(b, on_target, dist);
-	else if (tool == b->wish.tool && look == BC_LOOK_POINT && b->wish.fire_block && !e->hold_fire)
-		mouse = bc_block_trigger(b, ori);       /* a block it shoots out (shoot_out) */
-	else if (tool == b->wish.tool && look == BC_LOOK_POINT && b->wish.fire_place && !e->hold_fire)
-		mouse = bc_place_trigger(b, ori);       /* a place it fires at (suppress) */
+	if (a->tool == b->wish.tool && a->look == BC_LOOK_TARGET && a->look_pid == b->wish.fire_pid)
+		a->mouse = bc_fight_trigger(b, a->on_target, a->dist);
+	else if (a->tool == b->wish.tool && a->look == BC_LOOK_POINT && b->wish.fire_block && !e->hold_fire)
+		a->mouse = bc_block_trigger(b, a->ori);     /* a block it shoots out (shoot_out) */
+	else if (a->tool == b->wish.tool && a->look == BC_LOOK_POINT && b->wish.fire_place && !e->hold_fire)
+		a->mouse = bc_place_trigger(b, a->ori);     /* a place it fires at (suppress) */
 	if (bc_reload_act(b) || b->reload_pulse) {
-		flags |= BL_I_RELOAD;
+		a->flags |= BL_I_RELOAD;
 		if (b->reload_pulse && e->now >= b->fight.reloading_until)
 			b->fight.reloading_until = e->now + (double)bc_gun(me->gun)->reload_secs;
 		b->reload_pulse = 0;
 	}
 	if (e->w.night && b->lamp != BC_LAMP_OFF)
-		flags |= BL_I_LAMP;         /* never by day; and never unless a tree lit it */
+		a->flags |= BL_I_LAMP;      /* never by day; and never unless a tree lit it */
+}
 
-	keys_before = keys;
-	watchdog(e, b, &body, nav, &cmd, &keys);
-	if (keys != keys_before)
-		nav = wished = 0;           /* the net's keys, not the route's or the tree's */
+/* THE NET (watchdog), then the feet: the keys as they go out */
+static void act_footing(bc_engine *e, bc_bot *b, act_now *a)
+{
+	const uint8_t keys_before = a->keys;
+	bc_v3 face;
+
+	watchdog(e, b, &a->body, a->nav, &a->cmd, &a->keys);
+	if (a->keys != keys_before)
+		a->nav = a->wished = 0;      /* the net's keys, not the route's or the tree's */
 
 	/* FOOTING (footing.h): the keys the engine presses of its own, with no
 	 * route under them -- the walk on while a route is searched, the step
@@ -2351,27 +2410,49 @@ static void act(bc_engine *e, bc_bot *b, float dt)
 	 * step is the follower's, which reads the body every tick and stops at
 	 * the edge it builds from; a skill's step to a spot, a builder's to the
 	 * middle of his stand, is the skill's to check.) */
-	face.x = ori.x; face.y = ori.y; face.z = ori.z;
-	if (!nav && !wished && e->have_map && !bc_footing_keys(e->map, &body, keys, face))
-		keys = (uint8_t)((keys & ~(15 | BL_K_JUMP | BL_K_SPRINT)) | bc_footing_stop(&body, face));
-	b->keys_prev = keys;
+	face.x = a->ori.x; face.y = a->ori.y; face.z = a->ori.z;
+	if (!a->nav && !a->wished && e->have_map && !bc_footing_keys(e->map, &a->body, a->keys, face))
+		a->keys = (uint8_t)((a->keys & ~(15 | BL_K_JUMP | BL_K_SPRINT)) | bc_footing_stop(&a->body, face));
+	b->keys_prev = a->keys;
+}
+
+/* ACT: the wishes of the last decision and the route, into one intent */
+static void act(bc_engine *e, bc_bot *b, float dt)
+{
+	const bl_player *me = bc_me(b);
+	act_now a;
+
+	memset(&a, 0, sizeof a);
+	a.look = b->wish.look;
+	a.look_pid = b->wish.look_pid;
+	a.look_at = b->wish.look_at;
+	a.tool = b->wish.tool;
+	a.flags = BL_I_VALID;
+	a.dist = 1e9f;
+	bc_body_of(me, &a.body);
+
+	act_route(b, &a);
+	act_look(e, b, &a);
+	act_head(e, b, &a, dt);
+	act_tool(e, b, &a);
+	act_footing(e, b, &a);
 
 	/* THE SPADE'S SWING: a swing that meets no man digs what it meets, and
 	 * that dig is the bot's as any other -- not one that takes down the
 	 * team's own structure or a team-mate's floor (brain.h, A DIG; babel,
 	 * 2026-12-09: a man fighting at the platform's edge swung at the voxel
 	 * that held it to the stair, and 13 of his own fell with it) */
-	if ((mouse & BL_M_PRIMARY) && tool == BL_TOOL_SPADE && me->tool == BL_TOOL_SPADE && !bc_swing_ok(b, ori))
-		mouse &= (uint8_t)~BL_M_PRIMARY;
+	if ((a.mouse & BL_M_PRIMARY) && a.tool == BL_TOOL_SPADE && me->tool == BL_TOOL_SPADE && !bc_swing_ok(b, a.ori))
+		a.mouse &= (uint8_t)~BL_M_PRIMARY;
 
 	b->out.life = me->life;
-	b->out.keys = keys;
-	b->out.mouse = mouse;
-	b->out.tool = tool;
-	b->out.flags = flags;
-	b->out.ori = ori;
-	b->aim_out = out;
-	stale_tick(e, b, mouse, tool);
+	b->out.keys = a.keys;
+	b->out.mouse = a.mouse;
+	b->out.tool = a.tool;
+	b->out.flags = a.flags;
+	b->out.ori = a.ori;
+	b->aim_out = a.out;
+	stale_tick(e, b, a.mouse, a.tool);
 }
 
 void bc_engine_plan_bound(bc_engine *e, int most)
