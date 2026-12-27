@@ -1487,8 +1487,8 @@ player would.
 ### 5. Settings
 
 `botlink_set(key, value [, pid])`: for every bot, or -- for the keys
-marked * -- for one. The list is `bot/core/engine.c`'s (its head
-comment, SETTINGS, has the detail):
+marked * -- for one. The list is `bot/core/settings.h`'s (its head
+comment has the detail):
 
 | key | value | |
 |---|---|---|
