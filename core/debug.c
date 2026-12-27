@@ -126,7 +126,7 @@ static void bot_head(jb *j, const bc_engine *e, const bc_bot *b)
 	jput(j, ", \"watched\": %s", b->watched ? "true" : "false");
 }
 
-/* what the server's scripts told it (engine.c, THE BRIDGE): its facts,
+/* what the server's scripts told it (script.h): its facts,
  * the bot's own over the world's, then (after "}, \"places\": {") the
  * places, each where it is now or null */
 static void bridge_json(jb *j, const bc_engine *e, const bc_bot *b)

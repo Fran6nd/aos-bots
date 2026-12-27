@@ -152,7 +152,7 @@ static const struct { const char *name, *alias, *doc; } PLACES[PL_COUNT] = {
 	{ "far_shooter", NULL, "the man who lately shot one of its team from afar: where he is, if it sees him; else where the shots came from" },
 };
 /* and, beside those, any place a server script named: written `@name`
- * in a tree, set with place.<name>= (engine.c, THE BRIDGE) */
+ * in a tree, set with place.<name>= (script.h) */
 
 int bc_place_count(void) { return PL_COUNT; }
 

@@ -1,7 +1,7 @@
 /* brain.h -- The inside of the engine: one bot, and what all share
  * Copyright (C) 2026 Fran6nd. GPL-3.0-or-later; see LICENSE.
  *
- * PRIVATE to engine.c, settings.c, skill_*.c and vocab.c (and to the tests that look
+ * PRIVATE to engine.c, settings.c, script.c, skill_*.c and vocab.c (and to the tests that look
  * inside). The host sees engine.h only.
  *
  * A bot's think, each time the server has written a new world:
@@ -40,6 +40,7 @@
 #include "persona.h"
 #include "rng.h"
 #include "routes.h"
+#include "script.h"
 #include "senses.h"
 #include "skills.h"
 
@@ -243,19 +244,6 @@ typedef struct bc_order {
 
 struct bc_engine;
 
-/* THE BRIDGE to a server's scripts (engine.c): a FACT is a number a
- * script named and set, a PLACE a point (or a player) it named. The
- * engine knows none of them: it carries the names. */
-enum { BC_BRIDGE_NAME = 24, BC_FACTS_MAX = 64, BC_BOT_FACTS_MAX = 8, BC_SPLACES_MAX = 32, BC_BOT_SPLACES_MAX = 4 };
-
-typedef struct bc_fact { char name[BC_BRIDGE_NAME]; float value; } bc_fact;      /* name "": free */
-typedef struct bc_splace {
-	char name[BC_BRIDGE_NAME];
-	uint8_t follows;        /* 1: it is where player `pid` is, while he lives */
-	uint8_t pid;
-	bl_vec3 pos;
-} bc_splace;
-
 /* a claim's name (bc_claim, a bot's slot): a part's name is made to fit it */
 enum { BC_CLAIM_NAME = 40 };        /* a blueprint's name (BC_BLUEPRINT_NAME), "#", any int: 36 */
 
@@ -276,7 +264,7 @@ typedef struct bc_bot {
 	size_t bt_size;
 	char tree_name[BT_NAME_MAX];    /* this bot's own, or "" */
 	char name[32];          /* what the server calls it (the setting name=), for a person */
-	/* what a server script told this bot alone (engine.c, THE BRIDGE):
+	/* what a server script told this bot alone (script.h):
 	 * over the world's of the same name */
 	bc_fact facts[BC_BOT_FACTS_MAX];
 	bc_splace places[BC_BOT_SPLACES_MAX];
@@ -588,7 +576,7 @@ struct bc_engine {
 	bc_itemdef idefs[BC_ITEMDEFS_MAX];
 	int nidefs;
 	char *base_text, *custom_text;      /* the trees as given, for recompiling */
-	bc_fact facts[BC_FACTS_MAX];        /* the world's (THE BRIDGE) */
+	bc_fact facts[BC_FACTS_MAX];        /* the world's (script.h) */
 	bc_splace places[BC_SPLACES_MAX];
 	bc_blueprints *blueprints;      /* structures to build (blueprint.h) */
 	bc_structures *structures;      /* prefabs a leader may order (blueprint.h) */
@@ -634,11 +622,6 @@ struct bc_engine {
 
 const bc_engine_stats *bc_engine_stats_get(const bc_engine *e);
 bc_bot *bc_engine_bot(bc_engine *e, int pid);
-/* THE BRIDGE, read: a fact's value (the bot's own, else the world's);
- * a script's place, without its `@`. 0 when there is none of that name
- * (or the player it follows is not alive). */
-int bc_fact_get(const bc_bot *b, const char *name, float *out);
-int bc_splace_get(const bc_bot *b, const char *name, bl_vec3 *out);
 /* "route 14/31 RUNJUMP", "planning" or "no route": for a log and a view */
 void bc_route_text(const bc_bot *b, char *out, size_t out_size);
 void bc_engine_log(bc_engine *e, int level, const char *fmt, ...);

@@ -69,24 +69,20 @@ static int set_extra(bc_engine *e, bc_bot *b, const char *name, const char *val)
 
 static int set_fact(bc_engine *e, bc_bot *b, const char *name, const char *val)
 {
-	bc_bridge_fact(e, b, name, val);
+	bc_script_fact(e, b, name, val);
 	return 0;
 }
 
 static int set_place(bc_engine *e, bc_bot *b, const char *name, const char *val)
 {
-	bc_bridge_place(e, b, name, val);
+	bc_script_place(e, b, name, val);
 	return 0;
 }
 
-/* a structure to build (blueprint.h): the world's, or a team's */
 static int set_blueprint(bc_engine *e, bc_bot *b, const char *name, const char *val)
 {
-	char err[120];
-
 	(void)b;
-	if (!e->blueprints || !bc_blueprint_set(e->blueprints, name, val, err, sizeof err))
-		bc_engine_log(e, 2, "blueprint.%.30s: %s: ignored", name, e->blueprints ? err : "no memory");
+	bc_script_blueprint(e, name, val);
 	return 0;
 }
 

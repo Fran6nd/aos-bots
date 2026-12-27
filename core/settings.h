@@ -124,8 +124,5 @@ void bc_engine_set_item(bc_engine *e, bc_bot *only, const char *key, const char 
 int bc_engine_use_kinds(bc_engine *e, const bc_kinds *t);
 /* a bot's character, drawn from its seed over the mix and traits= as they are */
 void bc_engine_roll_persona(bc_engine *e, bc_bot *b);
-/* THE BRIDGE: fact.<name>= and place.<name>=, for a bot or (NULL) the world */
-void bc_bridge_fact(bc_engine *e, bc_bot *b, const char *name, const char *val);
-void bc_bridge_place(bc_engine *e, bc_bot *b, const char *name, const char *val);
 
 #endif
