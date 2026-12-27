@@ -5,7 +5,7 @@
  * voxels, what rests on another after it (a stair from the ground up, a
  * pillar from its foot). A server script says it through the bridge --
  * the setting blueprint.<name>=x y z; x y z; ... (team-scoped as places
- * are: blueprint.stair@1) -- or a leader's order makes it (skill_build.c).
+ * are: blueprint.stair@1) -- or a leader's order makes it (skill_order.c).
  * A voxel said "x y z floor" is a FLOOR of it, where a body climbs (a
  * stair's step): a blueprint that says its floors is stood on there
  * alone, and on the voxel each rests on; the rest of it (a corridor's

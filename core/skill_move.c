@@ -1037,7 +1037,7 @@ int bc_body_in(const bc_engine *e, const bc_bot *self, int x, int y, int z)
  * stand, his routes have no floor to start from, and his own team's stair
  * he may not dig. Players do not do that to one another; nor do bots. And
  * into himself no player's client puts one (body.h, bc_body_overlaps): nor
- * does a bot -- it stands back from the cell first (edit_voxel; the
+ * does a bot -- it stands back from the cell first (bc_edit_voxel; the
  * follower, edit_tick). */
 int bc_send_build(bc_bot *b, int x0, int y0, int z0, int x1, int y1, int z1, int route)
 {

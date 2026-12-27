@@ -57,7 +57,7 @@ int bc_cull_voxel(bc_map *m, bc_cull *c, int x, int y, int z, bc_map_change *chg
  * The map is the same after as before (the cut is taken out for the
  * floods and put back; rev does not move), and so is the
  * scratch. 0 for a voxel that is not solid or is the map's ground. For a
- * mind choosing where to break a structure (skill_build.c, dig_weakest). */
+ * mind choosing where to break a structure (skill_cut.c, dig_weakest). */
 int bc_cull_would_drop(bc_map *m, bc_cull *c, int x, int y, int z, int also_x, int also_y, int also_z);
 
 /* ... and whether any of the n_on voxels `on` (the floors bodies stand
@@ -79,7 +79,7 @@ int bc_cull_would_drop_set(bc_map *m, bc_cull *c, const int (*set)[3], int n_set
  * of them dug out the whole mass falls, `on` with it. Into `out` (at most
  * `most`); their number, or 0 when there are more than `most`, or the mass
  * is too wide to be anything but the land. The map and the scratch are the
- * same after. (skill_build.c, fell) */
+ * same after. (skill_cut.c, fell) */
 int bc_cull_holding(const bc_map *m, bc_cull *c, int (*on)[3], int n_on, int z, int (*out)[3], int most);
 
 /* The action is over: forget what was proven grounded. */

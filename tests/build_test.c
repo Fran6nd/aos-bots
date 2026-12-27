@@ -1231,13 +1231,13 @@ static void test_blueprint(void)
  * it, each step's walls after it and before the next, its steps said
  * floors -- the blueprint as babel_plus says it. Three builders on
  * `build_part`: its walls put from the corridor, not stood on. Before the
- * floors were said (skill_build.c, stood_on) the builders climbed onto
+ * floors were said (skill_build.c, bc_stood_on) the builders climbed onto
  * each wall's foot as the stair's edge and pillared up the walls: on them
  * 45% of the time (1635 of 3600 looks), 339 voxels of 377 in ten minutes;
  * with them, 96 of 3600, and 116 of 377 voxels: two builders were held
  * for good on their way to a stand that was no floor any more (a step
  * laid on the riser they were going to), crouched under the stair; going
- * to another stand then (skill_build.c, edit_voxel), the whole of it
+ * to another stand then (skill_build.c, bc_edit_voxel), the whole of it
  * (2026-12-09: 377 in 140 s, 0 of 846 looks). With no block put into its
  * own builder, two idle builders a quarter of a voxel into the next step
  * (reached as their floor beside it) kept it from each other for good:

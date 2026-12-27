@@ -276,7 +276,7 @@ enum { BC_NAV_PROTECT_MAX = 1024 };
 /* THE ROOM TO CLIMB A STRUCTURE THROUGH, over each of its parts: the
  * three voxels a body stands in on it and the one its head rises through
  * as it steps up from there. Nothing is built in it but the structure's
- * own parts (policy.parts; skill_build.c's links and props) */
+ * own parts (policy.parts; skill_brace.c's links and props) */
 enum { BC_NAV_PARTS_ROOM = 4 };
 
 typedef struct bc_nav_protect {

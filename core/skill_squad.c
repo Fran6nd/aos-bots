@@ -5,7 +5,7 @@
  * team, the engine keeps LEADERS. EVERY PERSON on a team is one, always
  * (the owner: "all real players are leaders of close bots"): a person
  * finds the bots near him going where he goes, and may order them to
- * build (a build ping, skill_build.c). Besides, a few BOTS are drawn:
+ * build (a build ping, skill_order.c). Besides, a few BOTS are drawn:
  *
  *  - HOW MANY: one leader for every `leaders.per` members (5; 0: none,
  *    and no squads at all), rounded, none for a team under three; the

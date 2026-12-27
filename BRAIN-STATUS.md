@@ -709,7 +709,7 @@ kept: test_night_lamp_kept).
 
 - 2026-12-27 (structures joined, the owner: "consolidating should bridge
   as well existing stairs with bridges"): new word `join <blueprint>
-  [reach]` (skill_build.c): a level walkway from a floor built of the
+  [reach]` (skill_walkway.c): a level walkway from a floor built of the
   structure to a floor of something else that is three times as far on
   foot. Babel's tree joins `stair`, then `stair2`, before it widens.
   `build/tests/build_test`, `bridge_test`. `babelgames -g mix`, the
@@ -762,7 +762,7 @@ kept: test_night_lamp_kept).
   line from cliff to babel, but sometimes off the platform"): they were
   `build_perch enemy_base` in `babel_stranded`, level and along one axis
   toward a base BEYOND the platform, so past its side or under it. New word
-  `bridge_to <place>` (skill_build.c): the walkway laid out whole to a side
+  `bridge_to <place>` (skill_walkway.c): the walkway laid out whole to a side
   of the floor under the place, the team's blueprint `<place>.way`, then
   walked over; babel's stranded use it, to `@platform_edge`. bridge_test.
   32 mixed games each, before -> after: with a cliff a side (babelgames
@@ -940,16 +940,16 @@ these rules.
   refuses its player a block cursor in his own body). A builder whose
   shoulder is in the cell stands back first: the follower 0.12 from the
   floor's middle for a step up (`edit_tick`), the words to the stand's far
-  side (`edit_voxel`). Until 2026-12-10 bots put some 1700 blocks into
+  side (`bc_edit_voxel`). Until 2026-12-10 bots put some 1700 blocks into
   themselves in 64 babel games, nearly all a shoulder's width of the step
   about to be climbed; 26 in their own column. A builder with no part to
-  put steps all the way off the parts (`step_off_parts`, skill_build.c: a
+  put steps all the way off the parts (`step_off_parts`, skill_part.c: a
   floor is reached within 0.75 of its middle, the part beside it is clear
   only within 0.05 of it): two idle a quarter of a voxel into the next
   step kept it from each other for good, once it was no longer put into
   either of them (build_test, corridor).
 - Every dig of a bot's goes out by `bc_send_dig` (skill_move.c): a route's,
-  a word's (edit_voxel), the one out of a notch (dig_out). It takes no voxel
+  a word's (bc_edit_voxel), the one out of a notch (dig_out). It takes no voxel
   whose fall would take the team's own structure (`bc_parts_for`) or a
   team-mate's floor (`bc_dig_drops_team`, the server's collapse run on the
   bot's map); only `fell`, whose purpose is to take things down, may. The

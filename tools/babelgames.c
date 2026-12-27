@@ -612,7 +612,7 @@ static double bq_at[4];
 static tallies bq_idle;
 static double rp_cuts, rp_back, rp_dist, rp_dist_n, rp_idle, rp_on, rp_secs;
 
-/* a part free now, as build_part asks (skill_build.c): not there, a solid
+/* a part free now, as build_part asks (skill_part.c): not there, a solid
  * face beside it, and no earlier part of its blueprint still to come under
  * it in its column (waits_on_below) */
 /* every voxel of one of a team's stairs there (a corridor's walls too) */
@@ -718,7 +718,7 @@ static int bq_free_parts(const bs_sim *s, const bw_stairs *st, int team)
 
 
 /* THE CLIMB'S EDGE of a team's `stair` blueprint, as the engine has it
- * (its map, its blueprint, its men's slots; skill_build.c's build_part
+ * (its map, its blueprint, its men's slots; skill_part.c's build_part
  * says the same in its own words): the first part left -- not solid, not
  * marked bad -- that a body stands on (a floor or the riser under one: the
  * climb's next step; a corridor's wall is none). Its state a second:

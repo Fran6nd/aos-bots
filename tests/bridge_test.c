@@ -1,5 +1,5 @@
 /* bridge_test.c -- a walkway from a height lands on the floor it is for
- * (skill_build.c, bridge_to).
+ * (skill_walkway.c, bridge_to).
  *
  * The owner (2026-12-26): "sometimes bots in babel are building bridges in
  * straight line from cliff to babel, but sometimes off the platform". They
