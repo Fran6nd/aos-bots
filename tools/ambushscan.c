@@ -26,9 +26,9 @@
  *
  * Run from bot/. What set AMB_SHARE and AMB_BEARINGS is in skill_ambush.c's
  * header; a new ground for the ambush is a scene here. */
-#include "../tests/ambush_scene.h"
-#include "../tests/babel_world.h"
-#include "../tests/town_world.h"
+#include "ambush_scene.h"
+#include "babel_world.h"
+#include "town_world.h"
 
 enum { SPAN = 6, EIGHTHS = 8 };
 

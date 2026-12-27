@@ -6,7 +6,7 @@ on macOS arm64 (Apple clang 17). **Not re-run on Linux since the first
 version** (which passed on Alpine x86-64); nothing added depends on the
 platform, but it has not been checked.
 
-Everything below was measured on `tests/brain_sim.h`, a server written
+Everything below was measured on `sim/brain_sim.h`, a server written
 from reading `lib_botlink.lua`, `lib_bot.lua` and `ctf.lua`. The engine
 also runs live (40 bots on the demo); what was seen there is said where
 it bears.
@@ -27,7 +27,7 @@ it bears.
 | `core/skill_fight.c`, `skill_grenade.c`, `skill_misc.c` | As before (fight, grenades; go_to, investigate, roam, follow, hold, retreat, ping, use, lamp, obey). |
 | `core/vocab.{h,c}` | THE vocabulary: 129 words, one table, one line each; vocab.h's lists are the table's, word for word. `bttree --words` prints it. |
 | `trees/tdm.bt`, `ctf.bt`, `default.bt` | The shipped trees. `trees/parkour.bt` exists too (another agent's; existing words only: evade / leave_water / obey / go_to own_base). Each compiles alone. |
-| `tests/brain_sim.h` | The simulated server, now with water that hurts and ctf.lua's intel rules. |
+| `sim/brain_sim.h` | The simulated server, now with water that hurts and ctf.lua's intel rules. |
 | `tests/bench.c` | THE BENCH (section (c)). Not a test. |
 
 Tests, and what each is for (checks): `senses_test` 529, `skills_test`

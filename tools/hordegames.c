@@ -13,7 +13,7 @@
  *              below; -z and -t do not count there, the mode's rules do
  *     scene    only the scenes whose name holds this ("tower 3x3")
  *
- * The scenes are the tests' (tests/zombie_scene.h), the trees those of
+ * The scenes are the tests' (sim/zombie_scene.h), the trees those of
  * BC_TREES or ./trees: run it from bot/. For each scene it says how many of
  * the games brought the man down (two voxels, or a hit) and when (median
  * and worst), how many killed him and when, then a game's mean of edits
@@ -29,7 +29,7 @@
  * seconds a game), how many burnt or fell to death, how far from the lying
  * crate a zombie was on the average (from the 30th second on), and think
  * time as above. */
-#include "../tests/zombie_scene.h"
+#include "zombie_scene.h"
 #include <unistd.h>
 
 enum { GAMES = 64 };

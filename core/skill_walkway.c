@@ -73,7 +73,8 @@ enum { WAY_HASH = 4 * WAY_FLOORS };
 
 /* what the walkways are found with, the engine's (bc_ways_size; zeroed):
  * two floods and what is chosen from them, used within a call and by one
- * bot at a time (DECIDE); and of each blueprint, by its place among them,
+ * bot at a time (DECIDE), and way_lay's sides of a floor, its pairs and the
+ * walkway laid; and of each blueprint, by its place among them,
  * when it is next looked at for something to join it to (a new one in a
  * place left waits out the last one's) */
 typedef struct { bc_nav_node from, to; int cost, known; } join_pair;
@@ -83,6 +84,9 @@ struct bc_ways {
 	uint16_t away[WAY_FLOORS];
 	int16_t slot[WAY_HASH], rslot[WAY_HASH];
 	join_pair pair[JOIN_PAIRS];
+	stair_top tops[STAIR_SIDES], rtops[STAIR_SIDES];
+	way_pair lay[WAY_FLOORS];
+	bc_bp_cell cells[2 * WAY_MOST];
 	double join_at[BC_BLUEPRINTS_MAX];
 };
 
@@ -165,16 +169,14 @@ static int floors_walked(const bc_engine *e, bc_nav_node at, int hx, int hy, int
 int bc_on_the_land(const bc_bot *b)
 {
 	const bc_engine *e = b->e;
-	bc_nav_node at, *walked;
+	bc_nav_node at;
 	bc_body body;
-	int there, n;
+	int there;
 
 	bc_body_of(bc_me(b), &body);
-	if (!bc_nav_node_of_body(e->map, &body, &at) || !(walked = malloc(WAY_FLOORS * sizeof *walked)))
+	if (!bc_nav_node_of_body(e->map, &body, &at))
 		return 0;
-	n = floors_walked(e, at, -1, -1, -1, 0, NULL, walked, WAY_FLOORS, &there);
-	free(walked);
-	return n == WAY_FLOORS;
+	return floors_walked(e, at, -1, -1, -1, 0, NULL, e->ways->floors, WAY_FLOORS, &there) == WAY_FLOORS;
 }
 
 /* a said floor of one of the team's structures, not built yet: put before
@@ -267,28 +269,24 @@ static int way_lay(bc_bot *b, bc_nav_node at, int hx, int hy, int hz, const char
 {
 	bc_engine *e = b->e;
 	const bl_player *me = bc_me(b);
-	bc_nav_node *walked = malloc(WAY_FLOORS * sizeof *walked);
-	stair_top *tops = malloc(STAIR_SIDES * sizeof *tops), *rtops = malloc(STAIR_SIDES * sizeof *rtops);
-	way_pair *pair = malloc(WAY_FLOORS * sizeof *pair);
-	bc_bp_cell *cells = malloc(2 * WAY_MOST * sizeof *cells);
+	bc_nav_node *walked = e->ways->floors;
+	stair_top *tops = e->ways->tops, *rtops = e->ways->rtops;
+	way_pair *pair = e->ways->lay;
+	bc_bp_cell *cells = e->ways->cells;
 	int n, ntops = 0, nr = 0, npair = 0, there = 0, i, k, how, got = 0;
 	char err[96];
 
-	if (!walked || !tops || !rtops || !pair || !cells)
-		goto done;
 	/* on that very floor (its walkway is no part of it) */
 	if (at.z == hz) {
 		floors_walked(e, at, hx, hy, hz, 1, bc_blueprint_get(e->blueprints, name), walked, WAY_FLOORS, &there);
 		if (there)
-			goto done;
+			return 0;
 	}
 	n = floors_walked(e, at, hx, hy, hz, 0, NULL, walked, WAY_FLOORS, &there);
-	if (there) {
-		got = -1;
-		goto done;
-	}
+	if (there)
+		return -1;
 	if (n == WAY_FLOORS)
-		goto done;              /* the land */
+		return 0;               /* the land */
 	/* the last one laid there is not this one's to keep clear of */
 	bc_blueprint_set(e->blueprints, name, "", err, sizeof err);
 	bc_floor_sides(e, me->team, hx, hy, hz, me->pos.x, me->pos.y, tops, &ntops, rtops, &nr);
@@ -320,21 +318,13 @@ static int way_lay(bc_bot *b, bc_nav_node at, int hx, int hy, int hz, const char
 			if ((got = way_laid(b, pair[i].a, pair[i].b, hz, turn, cells)) > 0) {
 				if (!bc_blueprint_put(e->blueprints, name, cells, got, err, sizeof err)) {
 					bc_engine_log(e, 1, "bot #%d: %s: %s", b->pid, name, err);
-					got = 0;
-					goto done;
+					return 0;
 				}
 				bc_engine_log(e, 1, "bot #%d: %s: a walkway of %d from %d %d %d to %d %d %d", b->pid, name, got,
 				              pair[i].a.x, pair[i].a.y, pair[i].a.z, pair[i].b.x, pair[i].b.y, pair[i].b.z);
 			}
 		}
-	got = got > 0;
-done:
-	free(walked);
-	free(tops);
-	free(rtops);
-	free(pair);
-	free(cells);
-	return got;
+	return got > 0;
 }
 
 bt_status bc_do_bridge_to(void *bot, const bt_args *a, float dt)

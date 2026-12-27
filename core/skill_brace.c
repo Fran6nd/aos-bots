@@ -2,7 +2,6 @@
  * Copyright (C) 2026 Fran6nd. GPL-3.0-or-later; see LICENSE.
  */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "build_int.h"
@@ -30,6 +29,18 @@
  * blueprint, nothing worth a link, no line for one. */
 
 enum { LINK_MASS_MAX = 4096 };      /* a structure's mass looked at: more is "held" */
+
+/* what the mass is flooded into, the engine's (bc_brace_size): used within
+ * a call, by one bot at a time (DECIDE) */
+struct bc_brace {
+	bc_nav_node mass[LINK_MASS_MAX];
+	uint16_t depth[LINK_MASS_MAX];
+};
+
+size_t bc_brace_size(void)
+{
+	return sizeof(struct bc_brace);
+}
 
 /* the voxels that would fall if (cx, cy, cz) were dug -- the masses
  * round it, each flooded through faces on its own, that do not reach the
@@ -123,8 +134,8 @@ bt_status bc_do_brace(void *bot, const bt_args *a, float dt)
 	bc_engine *e = b->e;
 	bc_blueprint *src, *link;
 	char lname[BC_BLUEPRINT_NAME], full[BC_BLUEPRINT_NAME + 4], err[96];
-	bc_nav_node *mass, cut, w;
-	uint16_t *depth;
+	bc_nav_node *mass = e->brace->mass, cut, w;
+	uint16_t *depth = e->brace->depth;
 	bc_bp_cell cells[64];
 	int i, k, worst = 0, n, deepest = 0, best_len = 64, team = bc_me(b)->team, ncells = 0;
 	bt_args sub;
@@ -158,14 +169,6 @@ bt_status bc_do_brace(void *bot, const bt_args *a, float dt)
 	}
 	if (worst <= 1)
 		return BT_FAILURE;
-	/* (a decision now and then, not a tick's work: allocated for it) */
-	mass = malloc(LINK_MASS_MAX * sizeof *mass);
-	depth = malloc(LINK_MASS_MAX * sizeof *depth);
-	if (!mass || !depth) {
-		free(mass);
-		free(depth);
-		return BT_FAILURE;
-	}
 	n = link_mass(e->map, cut.x, cut.y, cut.z, worst, mass, depth);
 	for (k = 0; k < n; k++)
 		if (depth[k] > deepest) deepest = depth[k];
@@ -209,8 +212,6 @@ bt_status bc_do_brace(void *bot, const bt_args *a, float dt)
 			}
 		}
 	}
-	free(mass);
-	free(depth);
 	if (!ncells || worst <= ncells)
 		return BT_FAILURE;          /* no line for one, or not worth its blocks */
 	if (strchr(src->name, '@') && (team == 1 || team == 2))

@@ -17,7 +17,7 @@
  * enemy tower they never fire back at me or try to attack me. But I can
  * shoot them down. ... One of them should at least ping me, and team-mates
  * or him should clear me out." The scenes are over the tests' hills
- * (tests/babel_world.h): babel, team 1's stair built, team 1 playing babel;
+ * (sim/babel_world.h): babel, team 1's stair built, team 1 playing babel;
  * tdm and ctf, no stairs, the tents (in ctf the intels too) far west and
  * far east. Team 1 is TEAM bots of level 10 with rifles; team 2 has as many
  * from the east (in babel with -f only), and one man more, the camper, on
@@ -48,7 +48,7 @@
  * sent after him that he shot, for each death of his, how far from him they
  * died and the nearest any came; and the seconds, of those he lived, the
  * team's memory of a far shooter named him, and another. */
-#include "../tests/babel_world.h"
+#include "babel_world.h"
 #include <unistd.h>
 
 enum { TEAM = 10, CAMPER = 40 };
