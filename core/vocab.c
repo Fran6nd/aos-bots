@@ -892,7 +892,7 @@ static float s_unguarded(void *bot, const bt_args *a)
 	return c_watched(bot, a) ? 0.0f : 1.0f;
 }
 
-/* what a server script set (engine.c, THE BRIDGE) */
+/* what a server script set (script.h, THE BRIDGE) */
 static int c_fact(void *bot, const bt_args *a)
 {
 	float v;
@@ -1438,7 +1438,7 @@ int bc_vocab_register(bt_vocab *v)
 		n += (size_t)snprintf(places + n, n < sizeof places ? sizeof places - n : 0, "%s%s%s%s", n ? "|" : "", name,
 		                      alias ? "|" : "", alias ? alias : "");
 	}
-	/* and any place a server script names: `@name` (engine.c, THE BRIDGE).
+	/* and any place a server script names: `@name` (script.h, THE BRIDGE).
 	 * The sign is what lets a place nobody has declared compile, while a
 	 * built-in place misspelt is still a mistake */
 	n += (size_t)snprintf(places + n, n < sizeof places ? sizeof places - n : 0, "|@*");
