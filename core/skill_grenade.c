@@ -335,7 +335,7 @@ bt_status bc_do_evade(void *bot, const bt_args *a, float dt)
 	const bl_player *me = bc_me(b);
 	bl_vec3 at;
 	float dx, dy, l, way[9][2], gain[9], d0;
-	int n = 0, i, j;
+	int n = 0, i, j, go;
 
 	(void)a; (void)dt;
 	if (bc_grenade_threat(b, &at) < 25.0f)
@@ -378,12 +378,20 @@ bt_status bc_do_evade(void *bot, const bt_args *a, float dt)
 			way[j][0] = way[j - 1][0]; way[j][1] = way[j - 1][1]; gain[j] = gain[j - 1];
 			way[j - 1][0] = t0; way[j - 1][1] = t1; gain[j - 1] = tg;
 		}
-	for (i = 0; i < n && gain[i] > 0.0f; i++)
-		if (bc_walk_safe(b, way[i][0], way[i][1]))
+	/* the first safe as his head is turned now; none (a head a little off
+	 * the beam takes him off it by the same keys), the first that is once
+	 * he looks along it: he turns to it, standing, and runs then */
+	for (go = 1; go >= 0; go--) {
+		for (i = 0; i < n && gain[i] > 0.0f; i++)
+			if (go ? bc_walk_safe(b, way[i][0], way[i][1]) : bc_walk_safe_facing(b, way[i][0], way[i][1]))
+				break;
+		if (i < n && gain[i] > 0.0f)
 			break;
+	}
 	b->wish.fire_pid = -1;
 	b->wish.crouch = 0;
 	b->wish.move = BC_MOVE_FREE;
+	b->wish.footing = 1;
 	b->wish.sprint = 1;
 	b->wish.look = BC_LOOK_POINT;
 	b->wish.look_at.z = me->pos.z;
@@ -391,7 +399,7 @@ bt_status bc_do_evade(void *bot, const bt_args *a, float dt)
 		/* he looks the way he runs: the keys go by where he looks, and a
 		 * head a little off the way makes a walk along a beam a forward
 		 * and a strafe that drift him off its middle */
-		b->wish.mx = way[i][0]; b->wish.my = way[i][1];
+		b->wish.mx = go ? way[i][0] : 0.0f; b->wish.my = go ? way[i][1] : 0.0f;
 		if (e->have_map) {
 			/* a step up that way: walked, not run (a body running does
 			 * not climb, and ran into the step and stood there) */

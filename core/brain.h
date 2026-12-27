@@ -101,6 +101,8 @@ typedef struct bc_wish {
 	                           head on look_at: when the round's line meets it first */
 	uint8_t fire_place;     /* its errand fires at a place, fight.sup_at (suppress), the
 	                           head on look_at about it: when the round's line reaches it */
+	uint8_t footing;        /* its walk (mx, my) is about, to no spot of its own: the
+	                           engine holds the keys, as the head turns, to FOOTING */
 	int16_t fire_pid;       /* shoot him when the head is on him; -1 */
 	int16_t look_pid;
 	bl_vec3 goal;           /* GOTO */
@@ -374,7 +376,7 @@ typedef struct bc_bot {
 	struct { double push, idle, until, fired_at; uint8_t run, mode, keys0, pad_[5]; bl_vec3 place; } unstick;
 	struct { bl_vec3 from; double acc; } area;  /* on a route and not leaving a small place */
 	struct { double until; bl_vec3 goal; float mx, my; uint8_t free, pad_[3]; } elsewhere;
-	struct { double turn_at; float mx, my; uint8_t on, pad_[7]; } pace;  /* shut in: what it does meanwhile (on: this tick) */
+	struct { double turn_at; float mx, my; } pace;  /* shut in: what it does meanwhile */
 	double stuck_said_at;
 	/* STALE (engine.c, stale_tick): its place 10 s ago, and when it last
 	 * moved 2 voxels, fired or edited; stale since (0: it is not), and why */
@@ -691,8 +693,10 @@ int bc_mover_act(bc_bot *b, const bc_body *body, bc_nav_cmd *cmd);
 int bc_mover_in_flight(const bc_bot *b);
 /* A world direction as keys for the facing the body has, with hysteresis. */
 uint8_t bc_keys_toward(float mx, float my, bl_vec3 ori, uint8_t prev);
-/* Would walking that way for a third of a second keep the feet up? */
+/* Would a step that way, then a stop, keep the feet up? (footing.h) */
 int bc_walk_safe(const bc_bot *b, float mx, float my);
+/* The same, once it has turned to look that way. */
+int bc_walk_safe_facing(const bc_bot *b, float mx, float my);
 /* in a team-mate's body (standing in one another): 1 and the way out
  * (a unit, safe to walk), else 0 */
 int bc_crowd_away(const bc_bot *b, float *mx, float *my);

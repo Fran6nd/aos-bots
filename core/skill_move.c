@@ -66,6 +66,7 @@
 #include <string.h>
 
 #include "brain.h"
+#include "footing.h"
 #include "lsd_core.h"
 
 static const double FAIL_TTL = 30.0;
@@ -1388,66 +1389,37 @@ int bc_mover_act(bc_bot *b, const bc_body *body, bc_nav_cmd *cmd)
 
 uint8_t bc_keys_toward(float mx, float my, bl_vec3 ori, uint8_t prev)
 {
-	float fl = sqrtf(ori.x * ori.x + ori.y * ori.y), fx, fy, f, r;
-	uint8_t k = 0;
+	bc_v3 o;
 
-	if (fl < 1e-4f || (mx == 0.0f && my == 0.0f))
-		return 0;
-	fx = ori.x / fl;
-	fy = ori.y / fl;
-	f = mx * fx + my * fy;
-	r = mx * -fy + my * fx;       /* right of east is south: y grows south */
-	if (f > ((prev & BL_K_FORWARD) ? 0.15f : 0.35f)) k |= BL_K_FORWARD;
-	else if (f < -((prev & BL_K_BACK) ? 0.15f : 0.35f)) k |= BL_K_BACK;
-	if (r > ((prev & BL_K_RIGHT) ? 0.15f : 0.35f)) k |= BL_K_RIGHT;
-	else if (r < -((prev & BL_K_LEFT) ? 0.15f : 0.35f)) k |= BL_K_LEFT;
-	return k;
+	o.x = ori.x; o.y = ori.y; o.z = ori.z;
+	return bc_footing_toward(mx, my, o, prev);
+}
+
+/* the one rule for a body moved without a route (footing.h), for the keys
+ * that take it the way (mx, my) with its head turned to ori */
+static int walk_safe(const bc_bot *b, float mx, float my, bl_vec3 ori)
+{
+	bc_body body;
+	bc_v3 face;
+
+	if (!b->e->have_map)
+		return 1;
+	bc_body_of(bc_me(b), &body);
+	face.x = ori.x; face.y = ori.y; face.z = 0.0f;
+	return bc_footing_keys(b->e->map, &body, (uint8_t)(bc_keys_toward(mx, my, ori, 0) | (body.keys & BC_K_CROUCH)), face);
 }
 
 int bc_walk_safe(const bc_bot *b, float mx, float my)
 {
-	const bc_engine *e = b->e;
-	const bl_player *me = bc_me(b);
-	bc_body body;
-	bc_v3 ori;
-	uint8_t keys;
-	float z0;
-	int i;
+	return walk_safe(b, mx, my, bc_me(b)->ori);
+}
 
-	if (!e->have_map)
-		return 1;
-	bc_body_of(me, &body);
-	if (body.airborne)
-		return 1;
-	{
-		/* an edge a step that way: the column there has no floor within
-		 * a voxel of the feet and no wall to walk into. The simulation
-		 * below misses a body already half over an edge (a bot fighting
-		 * on a roof walked off it, 2026-11-25) */
-		int fz = (int)floorf(me->pos.z + 2.75f), k;
-		float l = sqrtf(mx * mx + my * my);
+int bc_walk_safe_facing(const bc_bot *b, float mx, float my)
+{
+	bl_vec3 way;
 
-		for (k = 1; k <= 2 && l > 1e-3f; k++) {
-			int x = (int)floorf(me->pos.x + mx / l * 0.8f * (float)k), y = (int)floorf(me->pos.y + my / l * 0.8f * (float)k);
-
-			if (bc_map_is_water(e->map, x, y) || bc_floor_near(e->map, x, y, fz) >= 0 ||
-			    bc_map_solid(e->map, x, y, fz - 1) || bc_map_solid(e->map, x, y, fz - 2))
-				continue;
-			return 0;
-		}
-	}
-	ori.x = me->ori.x; ori.y = me->ori.y; ori.z = 0.0f;
-	keys = (uint8_t)(bc_keys_toward(mx, my, me->ori, 0) | (body.keys & BC_K_CROUCH));
-	z0 = bc_body_feet(&body);
-	for (i = 0; i < 20; i++)
-		bc_body_step(&body, e->map, keys, ori, BC_BODY_DT);
-	for (i = 0; i < 14; i++)
-		bc_body_step(&body, e->map, (uint8_t)(keys & BC_K_CROUCH), ori, BC_BODY_DT);
-	if (bc_body_feet(&body) > z0 + 1.3f)
-		return 0;
-	if (body.wade && !(me->flags & BL_F_WADING))
-		return 0;
-	return 1;
+	way.x = mx; way.y = my; way.z = 0.0f;
+	return walk_safe(b, mx, my, way);
 }
 
 int bc_find_cover(bc_bot *b, bl_vec3 threat, bl_vec3 *out)

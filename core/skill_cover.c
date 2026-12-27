@@ -748,6 +748,7 @@ static bt_status bounds(bc_bot *b, bl_vec3 dest, int mode, float arrive)
 			float dx = dest.x - me->pos.x, dy = dest.y - me->pos.y, l = sqrtf(dx * dx + dy * dy);
 
 			b->wish.move = BC_MOVE_FREE;
+			b->wish.footing = 1;
 			if (l > 1.0f && bc_walk_safe(b, dx / l, dy / l)) {
 				b->wish.mx = dx / l;
 				b->wish.my = dy / l;

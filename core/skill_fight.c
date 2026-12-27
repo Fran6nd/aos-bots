@@ -281,6 +281,7 @@ static void strafe(bc_bot *b, bl_vec3 at, float flat, float hold, int melee, con
 		}
 	}
 	b->wish.move = BC_MOVE_FREE;
+	b->wish.footing = 1;
 	b->wish.mx = mx;
 	b->wish.my = my;
 

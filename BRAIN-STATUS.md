@@ -707,6 +707,23 @@ kept: test_night_lamp_kept).
 
 ## (e) The vocabulary added (all neutral; vocab.h has every word)
 
+- 2026-12-26 (a safe step is followed till the body is at rest,
+  footing.h): the rule followed the body a quarter of a second after the
+  keys were let go; it slides for over a second, and steps called safe
+  went over the edge. It now follows it to rest, braked as the engine
+  brakes a bot that is to stand (bc_footing_stop, now also where a tree's
+  own walk finds no way), over the time till it is asked again (a sixth
+  of a second); bc_walk_safe asks the same rule. `evade` turns to a way
+  that is safe only once he looks along it. `build/tests/footing_test`,
+  `skills_test` (an evade off a roof: 21 of 48 -> 0), `tactics_test`. A
+  walk about (wish.footing: a strafe, an evade, a pace) is asked again
+  each world with the keys as the head has turned. `babelgames -n 32 -g
+  mix`, plain and with -C: falls 94 -> 71 and 119 -> 75, captures 239 ->
+  244 and 223 -> 220 (the noise).
+- Open (2026-12-26): a leader's mirador, the routes' edits off, is left
+  one to thirteen voxels short in 12 to 16 of 40 seeds, most often its
+  far corner, most of it seen from no floor any more; cause not found.
+  `build/tests/prefab_test` prints a KNOWN LIMIT line.
 - 2026-12-26 (not stranded on the land): the rise in stranded time after
   `bridge_to` was men on open hills with a way to everywhere. Their goals
   (up a long stair, the platform) take 38000 to 566000 expansions to find a
@@ -721,9 +738,8 @@ kept: test_night_lamp_kept).
   +3%, the tool's processor time +6%; with cliffs (-C) 17373 -> 2185,
   captures 238 -> 223 (sd 2 a game: the noise), men straight to the
   platform 93 of 1559 lives -> 83 of 1511. behaviour_test. Deaths by
-  falling with the floor still there 51 -> 64 and, with cliffs, 73 -> 93
-  (not looked into). Not done: the searches for those far goals still end
-  at their cap.
+  falling 84 -> 94 and, with cliffs, 117 -> 119, inside the noise. Not
+  done: the searches for those far goals still end at their cap.
 - 2026-12-26 (a walkway lands, the owner: "building bridges in straight
   line from cliff to babel, but sometimes off the platform"): they were
   `build_perch enemy_base` in `babel_stranded`, level and along one axis

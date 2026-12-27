@@ -3,6 +3,8 @@
  *
  *   the rule     on a wall one voxel wide: which keys, for which facing,
  *                keep the feet
+ *   to rest      near a roof's edge, at any speed: what the rule calls safe
+ *                stays on it after the keys are let go
  *   under fire   a stair one voxel wide and the wall at its top, walked
  *                down and up again for a minute, with a man on the ground
  *                beside it who shoots at it the whole time: no flight the
@@ -144,6 +146,48 @@ static void test_rule(void)
 	bs_free(s);
 }
 
+/* SAFE IS SAFE TO THE END, AND WHAT IS SAFE IS NOT REFUSED. A roof 14 high,
+ * a body at every tenth of a voxel from its edge, at every speed up to a
+ * sprint's, the way it goes and square to it. A step called safe is walked
+ * as the engine walks it: pressed till asked again, and again if still
+ * safe, else stopped; it never goes over (the rule stopped looking while
+ * the body still slid: a man on a roof was called safe and went over). And
+ * a body at rest two voxels from the edge may step towards it. */
+static void test_rule_to_rest(void)
+{
+	bs_sim *s = bs_new(G, 1);
+	bc_v3 out = { -1.0f, 0.0f, 0.0f };
+	static const uint8_t KEYS[4] = { BC_K_FORWARD, BC_K_BACK, BC_K_LEFT, BC_K_FORWARD | BC_K_LEFT };
+	int i, v, k, t, n, safe = 0, fell = 0, refused = 0;
+
+	bs_box(s, X0, Y - 20, G - 14, X0 + 20, Y + 20, G - 14, 1);
+	for (i = 0; i < 40; i++)
+		for (v = 0; v <= 10; v++)
+			for (k = 0; k < 4; k++) {
+				bc_body b;
+
+				bc_body_place(&b, s->truth, (float)X0 + 0.05f + 0.1f * (float)i, (float)Y + 0.5f, G - 14, 0);
+				b.vel.x = -0.03f * (float)v;
+				if (!bc_footing_keys(s->truth, &b, KEYS[k], out)) {
+					refused += v == 0 && i >= 20;
+					continue;
+				}
+				safe++;
+				for (n = 0; n < 18; n++) {
+					int go = bc_footing_keys(s->truth, &b, KEYS[k], out);
+
+					for (t = 0; t < BC_FOOTING_PRESS; t++)
+						bc_body_step(&b, s->truth, go ? KEYS[k] : bc_footing_stop(&b, out), out, BC_BODY_DT);
+				}
+				fell += bc_body_feet(&b) > (float)(G - 14) + BC_FOOTING_DROP;
+			}
+	printf("a body near a roof's edge: %d of 1760 steps called safe, %d of them went over it; "
+	       "%d of 80 refused to a body at rest two voxels and more from it\n", safe, fell, refused);
+	CHECK(fell == 0);
+	CHECK(refused == 0);
+	bs_free(s);
+}
+
 static void test_stair_under_fire(void)
 {
 	int k, falls = 0, falls_quiet = 0, trips = 0, worst = 0;
@@ -168,6 +212,7 @@ static void test_stair_under_fire(void)
 int main(void)
 {
 	test_rule();
+	test_rule_to_rest();
 	test_stair_under_fire();
 	printf("%d checks, %d failed\n", checks, failed);
 	return failed != 0;

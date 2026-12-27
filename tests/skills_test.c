@@ -703,6 +703,48 @@ static void test_evade_way_on_floor(void)
 	CHECK(stood == 0);
 }
 
+/* AN EVADE KEEPS TO ITS ROOF: a grenade beside a man on a roof 14 high,
+ * five and eight across, from every side of him. He ran from it and over
+ * the edge (21 of 48): the way was called safe while his body still slid
+ * (footing.h). */
+static void test_evade_on_roof(void)
+{
+	static const int WIDE[2] = { 5, 8 };
+	int w, o, a, i, fell[2] = { 0, 0 }, top = G - 14;
+
+	printf("an evade keeps to its roof: a grenade beside a man on a small one, 14 high\n");
+	for (w = 0; w < 2; w++)
+		for (o = 0; o < 8; o++)
+			for (a = 0; a < 3; a++) {
+				bs_sim *s = game();
+				bl_ev_grenade g;
+				int wide = WIDE[w], down = 0;
+
+				bs_box(s, 200, 256 - wide / 2, top, 200 + wide - 1, 256 - wide / 2 + wide - 1, G - 1, 1);
+				bs_start(s);
+				bs_add(s, 0, 1, 1, 9, BL_GUN_RIFLE, 7u + (uint32_t)(o * 3 + a), 200.5f + (float)(a * (wide - 1)) / 2.0f, 256.5f, 1, 0);
+				s->p[0].body.pos.z = (float)top - 2.25f;
+				bs_add(s, 1, 0, 2, 5, BL_GUN_RIFLE, 1, 320.5f, 300.5f, -1, 0);
+				bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo evade\n\tdo hold self 1\n");
+				bs_run(s, 0.5);
+				memset(&g, 0, sizeof g);
+				g.pos.x = s->p[0].body.pos.x + cosf((float)o * 0.7853982f) * 1.2f;
+				g.pos.y = s->p[0].body.pos.y + sinf((float)o * 0.7853982f) * 1.2f;
+				g.pos.z = (float)top - 1.0f;
+				g.fuse = 2.5f;
+				bs_push(s, BL_EV_GRENADE, 1, &g, sizeof g);
+				for (i = 0; i < 140; i++) {
+					bs_step(s);
+					down |= bc_body_feet(&s->p[0].body) > (float)top + 1.5f;
+				}
+				fell[w] += down;
+				bs_free(s);
+			}
+	printf("  went over the edge: %d of 24 on the one 5 across, %d of 24 on the one 8 across\n", fell[0], fell[1]);
+	CHECK(fell[0] == 0);
+	CHECK(fell[1] == 0);
+}
+
 /* A JUMP TAKEN IS FINISHED (babel, 2026-12-09: men in the air on a route's
  * jump whose tree chose something else meanwhile -- a hold, a crouch, a
  * part -- let go of the keys the jump steers by in the air, came down short
@@ -1036,6 +1078,7 @@ int main(void)
 	test_grenade();
 	test_jump_finished();
 	test_evade_way_on_floor();
+	test_evade_on_roof();
 	test_there_crouched();
 	test_edits();
 	test_bridge_shot_out();

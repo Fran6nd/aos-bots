@@ -2222,7 +2222,7 @@ static void decide(bc_engine *e, bc_bot *b, float dt)
 	b->wish.tool = BL_TOOL_GUN;
 	b->wish.fire_pid = b->wish.look_pid = -1;
 	b->wish.crouch = b->wish.sneak = b->wish.jump = b->wish.sprint = 0;
-	b->wish.hold_fire = b->wish.fire_block = b->wish.fire_place = 0;
+	b->wish.hold_fire = b->wish.fire_block = b->wish.fire_place = b->wish.footing = 0;
 	b->wish.mx = b->wish.my = 0.0f;
 	b->following = 0;
 
@@ -2242,6 +2242,7 @@ static void decide(bc_engine *e, bc_bot *b, float dt)
 			/* just dropped a goal it was stuck on: somewhere else first */
 			if (b->elsewhere.free) {
 				b->wish.move = BC_MOVE_FREE;
+				b->wish.footing = 1;
 				if (bc_walk_safe(b, b->elsewhere.mx, b->elsewhere.my)) {
 					b->wish.mx = b->elsewhere.mx;
 					b->wish.my = b->elsewhere.my;
@@ -2267,7 +2268,6 @@ static void decide(bc_engine *e, bc_bot *b, float dt)
 			bt_tick(b->forest, b->tree, b->bt, &c);
 		}
 	}
-	b->pace.on = 0;
 	if (e->now < b->mv.shut_until && b->wish.move == BC_MOVE_GOTO && b->wish.fire_pid < 0 && !bc_move_getting_out(b)) {
 		/* SHUT IN (skill_move.c): no way to anywhere, and no route is
 		 * asked for. A tree that asks to go somewhere all the same (it
@@ -2283,7 +2283,7 @@ static void decide(bc_engine *e, bc_bot *b, float dt)
 		}
 		b->wish.move = BC_MOVE_FREE;
 		b->wish.mx = b->wish.my = 0.0f;
-		b->pace.on = 1;         /* the engine's own walk: FOOTING keeps its feet (act) */
+		b->wish.footing = 1;
 		if (bc_walk_safe(b, b->pace.mx, b->pace.my)) {
 			b->wish.mx = b->pace.mx;
 			b->wish.my = b->pace.my;
@@ -2599,13 +2599,12 @@ static void watchdog(bc_engine *e, bc_bot *b, const bc_body *body, int nav, cons
  * routes are long (prisonbreakv1: 80% of all bot-time stood still, 96% of
  * it waiting -- "after a map change all bots are frozen"). A bot that has
  * asked for a route and has none to walk meanwhile does not stand: it
- * walks straight at the goal, where a body walked that way for a third of
- * a second keeps its feet (bc_walk_safe: no edge, no sea it is not
- * already in). The route, when it comes, is taken up from where the body
- * then is (skill_move.c, plan_done). Not when the last plan was told to
- * start from a standstill, not when this goal already ended a route short
- * (straight on is then the wrong way), not while the net is trying
- * something. 1 and the direction when it walks. */
+ * walks straight at the goal, where a step that way keeps its feet
+ * (bc_walk_safe: no edge, no sea it is not already in). The route, when
+ * it comes, is taken up from where the body then is (skill_move.c,
+ * plan_done). Not when the last plan was told to start from a standstill,
+ * not when this goal already ended a route short (straight on is then the
+ * wrong way), not while the net is trying something. 1 and the direction when it walks. */
 static int waiting_for_route(bc_bot *b, const bc_body *body, float *wx, float *wy)
 {
 	const bl_player *me = bc_me(b);
@@ -2765,6 +2764,15 @@ static int look_open(const bc_engine *e, bl_vec3 eye, bl_vec3 head, bl_vec3 *at)
 	return 1;
 }
 
+/* stand means stop (footing.h) */
+static uint8_t stop_keys(const bc_body *body, bl_vec3 ori)
+{
+	bc_v3 o;
+
+	o.x = ori.x; o.y = ori.y; o.z = ori.z;
+	return bc_footing_stop(body, o);
+}
+
 static void act(bc_engine *e, bc_bot *b, float dt)
 {
 	const bl_player *me = bc_me(b);
@@ -2776,7 +2784,7 @@ static void act(bc_engine *e, bc_bot *b, float dt)
 	bl_vec3 ori, look_at = b->wish.look_at;
 	uint8_t keys = 0, mouse = 0, flags = BL_I_VALID, tool = b->wish.tool;
 	int nav, precise = 0, flying = 0, look = b->wish.look, look_pid = b->wish.look_pid, on_target = 0, heading = 0;
-	/* wished: the keys are the tree's own walk (BC_MOVE_FREE), which the
+	/* wished: the keys are a skill's own walk to a spot (BC_MOVE_FREE), which the
 	 * skill that asked for it answers for (FOOTING, below) */
 	int wished = 0;
 	uint8_t keys_before;
@@ -2905,10 +2913,9 @@ static void act(bc_engine *e, bc_bot *b, float dt)
 			keys = bc_keys_toward(b->wish.mx, b->wish.my, ori, b->keys_prev);
 			if (b->wish.sprint && keys == BL_K_FORWARD)
 				keys |= BL_K_SPRINT;
-			/* (the pace of a man shut in is the engine's, not a tree's: a
-			 * walk_safe that missed an edge took him off a roof 14 high,
-			 * 2 of 16 in a minute -- tactics_test, test_pace_footing) */
-			wished = !b->pace.on;
+			wished = !b->wish.footing;
+			if (b->wish.mx == 0.0f && b->wish.my == 0.0f)
+				keys = stop_keys(&body, ori);   /* no way it would walk: it stands */
 		} else if (waiting_for_route(b, &body, &wx, &wy)) {
 			/* WAITING FOR A ROUTE is not standing: on toward the goal */
 			keys = bc_keys_toward(wx, wy, ori, b->keys_prev);
@@ -2919,11 +2926,8 @@ static void act(bc_engine *e, bc_bot *b, float dt)
 			 * edit's stand with the block or spade in hand -- is kept:
 			 * the other steps off) */
 			keys = bc_keys_toward(wx, wy, ori, b->keys_prev);
-		} else if (!body.airborne && bc_body_speed(&body) > 3.0f) {
-			/* stand means stop: letting go coasts two voxels */
-			float s = bc_body_speed(&body) / 32.0f;
-
-			keys = bc_keys_toward(-body.vel.x / s, -body.vel.y / s, ori, 0);
+		} else {
+			keys = stop_keys(&body, ori);
 		}
 		if (!nav) {
 			/* crouch only changes on the ground, and only up where
@@ -2970,13 +2974,15 @@ static void act(bc_engine *e, bc_bot *b, float dt)
 	/* FOOTING (footing.h): the keys the engine presses of its own, with no
 	 * route under them -- the walk on while a route is searched, the step
 	 * out of a team-mate or across his line of fire, the stop, the net's
-	 * tries, the pace of a man shut in -- keep the feet, or the body
-	 * stands. (A route's step is the follower's, which reads the body
-	 * every tick and stops at the edge it builds from; a tree's own walk
-	 * is its skill's to check, by the same rule.) */
+	 * tries -- and those of a walk about (wish.footing: a strafe, a run
+	 * from a grenade, a pace: the head turns after the skill asked, and the
+	 * same way is other keys) keep the feet, or the body stands. (A route's
+	 * step is the follower's, which reads the body every tick and stops at
+	 * the edge it builds from; a skill's step to a spot, a builder's to the
+	 * middle of his stand, is the skill's to check.) */
 	face.x = ori.x; face.y = ori.y; face.z = ori.z;
 	if (!nav && !wished && e->have_map && !bc_footing_keys(e->map, &body, keys, face))
-		keys &= (uint8_t)~(15 | BL_K_JUMP | BL_K_SPRINT);
+		keys = (uint8_t)((keys & ~(15 | BL_K_JUMP | BL_K_SPRINT)) | bc_footing_stop(&body, face));
 	b->keys_prev = keys;
 
 	/* THE SPADE'S SWING: a swing that meets no man digs what it meets, and
