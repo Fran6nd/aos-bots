@@ -747,7 +747,7 @@ int bc_engine_map(bc_engine *e, const uint8_t *vxl, size_t bytes, uint32_t map_s
  * naming a kind it has not keeps the old table), every bot drawn again. */
 int bc_engine_use_kinds(bc_engine *e, const bc_kinds *t)
 {
-	float w[BC_KINDS_MAX];
+	float w[BC_KINDS_MAX] = { 0 };       /* (only as many as there are kinds are filled) */
 	int i;
 
 	if (e->have_archetypes && !bc_kinds_weights(t, e->archetypes_text, w)) {

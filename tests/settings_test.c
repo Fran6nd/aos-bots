@@ -205,6 +205,20 @@ static void test_values(void)
 	CHECK(refused_n == 0);
 	set(e, ALL, "archetypes=nobody:1");
 	CHECK(refused_n == 1 && !e->have_archetypes && bc_engine_setting(e, "archetypes") == NULL);
+	{
+		/* the mix: a weight for each kind there is, and nothing left in
+		 * the room for more -- as set, and read again over a new table */
+		char err[160];
+		int i, junk = 0;
+
+		set(e, ALL, "archetypes=camper:2");
+		CHECK(e->have_archetypes && e->archetypes[BC_A_CAMPER] == 2.0f);
+		for (i = e->kinds.n; i < BC_KINDS_MAX; i++) junk += e->archetypes[i] != 0.0f;
+		memset(e->archetypes, 1, sizeof e->archetypes);
+		CHECK(bc_engine_kinds(e, "", err, sizeof err) && e->archetypes[BC_A_CAMPER] == 2.0f);
+		for (i = e->kinds.n; i < BC_KINDS_MAX; i++) junk += e->archetypes[i] != 0.0f;
+		CHECK(e->kinds.n < BC_KINDS_MAX && junk == 0);
+	}
 	set(e, ALL, "zone=10 10 20 20 nodig; here");
 	CHECK(refused_n == 2 && e->nzones == 1 && e->zones[0].no_dig && !e->zones[0].no_build);
 	set(e, ALL, "zone=clear");

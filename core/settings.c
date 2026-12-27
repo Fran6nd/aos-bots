@@ -209,7 +209,7 @@ static int set_cull(bc_engine *e, bc_bot *b, const char *key, const char *val)
 
 static int set_archetypes(bc_engine *e, bc_bot *b, const char *key, const char *val)
 {
-	float w[BC_KINDS_MAX];
+	float w[BC_KINDS_MAX] = { 0 };       /* (only as many as there are kinds are filled) */
 	int i;
 
 	(void)b; (void)key;
