@@ -2304,6 +2304,8 @@ static void act_head_aim(bc_engine *e, bc_bot *b, act_now *a, const bc_aim_event
 		tg.crouched = (t->flags & BL_F_CROUCH) != 0;
 		tg.airborne = (t->flags & BL_F_AIRBORNE) != 0;
 		tg.id = a->look_pid;
+		tg.top = tg.bottom = 0.0f;
+		tg.partly = bc_sight_open(e->map, me->pos, t->pos, tg.crouched, &tg.top, &tg.bottom);
 		bc_aim_step(&b->aim, &b->rng, dt, eye, cur, &tg, ev, firing, &a->out);
 		a->on_target = a->out.on_target;
 		dx = t->pos.x - me->pos.x; dy = t->pos.y - me->pos.y; dz = t->pos.z - me->pos.z;

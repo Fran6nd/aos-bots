@@ -77,6 +77,10 @@
  *             alive and not on it;
  *   camp      by gun, man-seconds in `camp` and the kills and deaths of
  *             men camping and not (campgun.h);
+ *   held fire an enemy in sight and in the gun's reach and no round for 2 s
+ *             and more: why, what of him showed, by gun, distance and what
+ *             the bot ran; and the rounds fired with the aim on a point of
+ *             a man behind a block (holdfire.h);
  *   stranded  man-seconds stranded (`stranded`, or on its way out: get_out)
  *             by gun, and the blocks put off every blueprint (no stair, no
  *             link, no order: what a route builds, a walkway, a cover) by
@@ -157,6 +161,7 @@
 #include "babel_world.h"
 #include "backforth.h"
 #include "campgun.h"
+#include "holdfire.h"
 #include "caller.h"
 #include <unistd.h>
 
@@ -983,6 +988,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 		cg_look(s, 2 * team_size);
 		bs_step(s);
 		cg_tally(s, 2 * team_size);
+		hf_look(s, 2 * team_size, k);
 		cl_tick(s);
 		for (i = 0; i < 2 * team_size; i++) {
 			const bc_bot *b = bc_engine_bot(s->e, i);
@@ -1448,6 +1454,7 @@ int main(int argc, char **argv)
 	if (as_else.count)
 		tally_print(&as_else, "  in the situation, its men (on it once in the game) alive and not on it, what they ran (man-seconds):", 10);
 	cg_print();
+	hf_print();
 	cl_print();
 	printf("stranded: man-seconds by gun, rifle %.0f, smg %.0f, shotgun %.0f; blocks put off every blueprint, rifle %d, smg %d, shotgun %d (on a way out %d %d %d)\n",
 	       strand_s[0], strand_s[1], strand_s[2], off_blocks[0], off_blocks[1], off_blocks[2], out_blocks[0], out_blocks[1], out_blocks[2]);

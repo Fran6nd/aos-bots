@@ -735,8 +735,9 @@ float bc_engage_range(const bc_bot *b);
 /* a hit is from beyond the fight, from afar, when no living man of the
  * team stands within this of where it came from (bc_far_shooter) */
 #define BC_FAR_SHOT 50.0f
-/* how far it fires at its man: its opening range, or at the man who has
- * lately shot one of its team from afar, as far as its gun reaches */
+/* how far it fires at its man: its opening range; as far as its gun reaches
+ * at one whose head is on it, or who has lately shot one of its team from
+ * afar */
 float bc_fire_range(const bc_bot *b);
 /* the man who has lately shot one of its team from afar, alive: his pid,
  * and where the shot came from in *from; -1 none */

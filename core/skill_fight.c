@@ -102,11 +102,29 @@ int bc_team_far_shooter(const bc_engine *e, int team, bl_vec3 *from)
 	return p;
 }
 
+/* LOOKED AT, IT ANSWERS (the owner, babel, 2026-12-27: "sometimes a bot sees
+ * another bot but does not shoot, they look to each other and move
+ * laterally"). The whim is for opening fire on a man who minds his own
+ * business. One whose head is on the bot is in the fight already, and is
+ * fired on as far as the gun reaches: two men facing each other, each with
+ * the other past his own whim, stood and dodged and fired nothing (eight
+ * parts in ten of the time men held their fire with an enemy in sight and in
+ * reach were past the whim: babelgames, `held fire`). */
+static const float FACING_COS = 0.966f;     /* his head within 15 degrees of it */
+
+static int faces(const bl_player *p, const bl_player *me)
+{
+	float dx = me->pos.x - p->pos.x, dy = me->pos.y - p->pos.y, l = sqrtf(dx * dx + dy * dy);
+	float o = sqrtf(p->ori.x * p->ori.x + p->ori.y * p->ori.y);
+
+	return dx * p->ori.x + dy * p->ori.y >= FACING_COS * l * o;
+}
+
 float bc_fire_range(const bc_bot *b)
 {
 	int t = b->fight.target;
 
-	if (t >= 0 && t == bc_far_shooter(b, NULL))
+	if (t >= 0 && (t == bc_far_shooter(b, NULL) || (b->senses.k[t].visible && faces(&b->e->w.players[t], bc_me(b)))))
 		return bc_gun_reach(b);
 	return bc_engage_range(b);
 }
@@ -388,7 +406,7 @@ int bc_would_fire(const bc_bot *b)
 {
 	const bl_player *me = bc_me(b);
 	int t = b->fight.target;
-	float dx, dy;
+	float dx, dy, dz;
 
 	if (t < 0 || !b->senses.k[t].visible)
 		return 0;
@@ -398,7 +416,11 @@ int bc_would_fire(const bc_bot *b)
 		return 0;
 	dx = b->senses.k[t].pos.x - me->pos.x;
 	dy = b->senses.k[t].pos.y - me->pos.y;
-	return sqrtf(dx * dx + dy * dy) <= bc_fire_range(b);
+	dz = b->senses.k[t].pos.z - me->pos.z;
+	/* (the distance the trigger goes by, bc_fight_trigger: measured along
+	 * the ground here, a man high over it was one to fight that the trigger
+	 * was never pulled at) */
+	return sqrtf(dx * dx + dy * dy + dz * dz) <= bc_fire_range(b);
 }
 
 void bc_fire_at_will(bc_bot *b)

@@ -178,20 +178,50 @@ int bc_sight_clear(const bc_map *m, bl_vec3 eye, bl_vec3 point)
 	return !bc_lsd_cast_ray(m, a, b, NULL);
 }
 
+/* A body's points a look goes to, down from its eye (z grows downward),
+ * standing and crouched: the head, the chest and the legs are every second
+ * one (bc_sight_body); those between say how far a part of him goes on
+ * (bc_sight_open). Less than a voxel apart: no block hides between two. */
+enum { BODY_POINTS = 5 };
+static const float BODY_AT[2][BODY_POINTS] = {
+	{ 0.0f, 0.6f, 1.2f, 1.6f, 2.0f },
+	{ 0.0f, 0.3f, 0.6f, 0.85f, 1.1f }
+};
+
+static int point_clear(const bc_map *m, bl_vec3 eye, bl_vec3 body, int crouched, int i)
+{
+	body.z += BODY_AT[crouched != 0][i];
+	return bc_sight_clear(m, eye, body);
+}
+
 int bc_sight_body(const bc_map *m, bl_vec3 eye, bl_vec3 body, int crouched)
 {
-	/* head, chest, legs: z grows downward from the eye */
-	const float off[3] = { 0.0f, crouched ? 0.6f : 1.2f, crouched ? 1.1f : 2.0f };
 	int i;
 
-	for (i = 0; i < 3; i++) {
-		bl_vec3 p = body;
-
-		p.z += off[i];
-		if (bc_sight_clear(m, eye, p))
+	for (i = 0; i < BODY_POINTS; i += 2)
+		if (point_clear(m, eye, body, crouched, i))
 			return 1;
-	}
 	return 0;
+}
+
+int bc_sight_open(const bc_map *m, bl_vec3 eye, bl_vec3 body, int crouched, float *top, float *bottom)
+{
+	int i, from = -1, best = 0, n = 0;
+
+	for (i = 0; i <= BODY_POINTS; i++) {
+		if (i < BODY_POINTS && point_clear(m, eye, body, crouched, i)) {
+			if (from < 0) from = i;
+			n++;
+			continue;
+		}
+		if (from >= 0 && i - from > best) {
+			best = i - from;
+			*top = BODY_AT[crouched != 0][from];
+			*bottom = BODY_AT[crouched != 0][i - 1];
+		}
+		from = -1;
+	}
+	return n > 0 && n < BODY_POINTS;
 }
 
 float bc_hear_range(int kind, int level)

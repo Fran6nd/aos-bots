@@ -574,13 +574,19 @@ void bc_aim_step(bc_aim *a, bc_rng *rng, float dt, bc_aim_v3 eye,
 		 * know crouching; the caller here does). A man in the sea shows
 		 * only what is over it. */
 		float under = t->crouched ? BODY_CROUCHED : BODY_STANDING;
-		float body;
+		float body, down;
 
 		if (SEA_TOP - t->pos.z < under) under = SEA_TOP - t->pos.z;
 		body = clampf(under, 0.3f, BODY_STANDING) / BODY_STANDING;
+		down = (a->spot_z + tall) * body;
+		/* PARTLY HIDDEN: a person shoots at what he sees of a man, not at
+		 * the block before the rest of him. The spot and its creep stay
+		 * within what shows (the drawn spot is kept, for when he steps
+		 * out). A round at his legs or his head is judged as one. */
+		if (t->partly) down = clampf(down, t->top, t->bottom);
 		f.point = v3(t->pos.x + a->track_vel.x * lead + px * wide,
 		             t->pos.y + a->track_vel.y * lead + py * wide,
-		             t->pos.z + (a->spot_z + tall) * body + a->track_vel.z * lead);
+		             t->pos.z + down + a->track_vel.z * lead);
 		f.have_point = 1;
 		f.have_want = 1;
 		f.want_dir = v3(f.point.x - eye.x, f.point.y - eye.y, f.point.z - eye.z);
