@@ -435,6 +435,17 @@ static void test_misc(void)
 	float z0 = a.spot_z;
 	for (int i = 0; i < 100; i++) bc_aim_step(&a, &r, DT, V(0, 0, 0), V(1, 0, 0), &tg, NULL, 0, &o);
 	CHECK(a.spot_z == z0, "the spot is per engagement");
+	/* partly hidden: the point is on what shows of him, the spot still his own */
+	tg.partly = 1;
+	for (int half = 0; half < 2; half++) {
+		tg.top = half ? 0.0f : 1.8f;
+		tg.bottom = half ? 0.4f : 2.0f;
+		for (int i = 0; i < 600; i++) {
+			bc_aim_step(&a, &r, DT, V(0, 0, 0), V(1, 0, 0), &tg, NULL, 0, &o);
+			CHECK(o.point.z >= tg.top - 1e-3f && o.point.z <= tg.bottom + 1e-3f, "the point on what shows: %.2f", o.point.z);
+		}
+	}
+	CHECK(a.spot_z == z0, "...and the spot is his own, for when he steps out");
 	/* aim_spot 0: dead centre */
 	a.tune.aim_spot = 0.0f;
 	for (int i = 0; i < 20; i++) {

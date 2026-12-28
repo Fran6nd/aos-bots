@@ -71,6 +71,23 @@ voxels behind 3.4 s after the hit, backing to it with the head on him.
 `advance_by_cover` crosses 84 voxels a man watches in his sight 4.9 s
 against 11.1 s straight.
 
+**In sight, and shot at** (2026-12-28, the owner: "a bot sees another bot
+but does not shoot, they look to each other and move laterally ... they see
+only feets"). babelgames' `held fire` (tools/holdfire.h), 32 mixed games of
+babel: with an enemy in sight and in the gun's reach, 28% of the time was
+spent 2 s and more without a round, 8 parts in 10 of it because he was past
+the range the bot opens at (its whim, 0.55 to 1 of the reach); and 40% of
+the rounds were fired with the aim on a point of him behind a block, his head
+alone in sight three times in four. Three rules since: a man whose head is on
+the bot (15 degrees) is fired on as far as the gun reaches (bc_fire_range);
+the wish and the trigger measure him by one distance (bc_would_fire went
+along the ground, the trigger through the air); the aim is kept on what
+shows of him (bc_sight_open, bc_aim_target.partly). Held 28 -> 16% (cliffs
+30 -> 18%), two men facing each other so 11779 -> 4492 man-seconds (12696 ->
+4989), rounds at a hidden point 40 -> 3% (38 -> 3%). Captures the same within
+the noise; fewer teams had a whole stair (112 -> 100 of 128): men in a duel
+do not build.
+
 **With nobody in sight** (tdm): 200 characters with a perch free, a
 rumour and a leader about: flank 43, hunt_noise 31, take_high_ground 16,
 follow 54, seek 56; rifles go high 12, shotguns 0. `seek` (the

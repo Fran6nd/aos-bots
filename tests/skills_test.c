@@ -272,6 +272,145 @@ static void test_fov_first(void)
 	}
 }
 
+/* A MAN PARTLY HIDDEN IS SHOT WHERE HE SHOWS (the owner, babel, 2026-12-27:
+ * "sometimes a bot sees another bot but does not shoot, they look to each
+ * other and move laterally"; "occurs when bot is partially masked: they see
+ * only feets of thers"). Sight is a clear line to any of a man's head, chest
+ * or legs; the aim went to a spot of his chest whatever showed, so the
+ * rounds went into the block that hid it. Two bots 12 apart, a wall between
+ * them that nobody can break (babel's platform): hung in the air by the
+ * second, whose legs alone show to the first under it (he sees nobody); or
+ * two high on the ground, their heads alone over it, each to the other. The
+ * one who sees hits; and nobody shoots at a man of whom nothing shows. */
+static int nobody_edits(bs_sim *s, int by, int x, int y, int z, int action)
+{
+	(void)s; (void)by; (void)x; (void)y; (void)z; (void)action;
+	return 0;
+}
+
+static void half_hidden(int x, int z0, int z1, int gun, double secs, int shots[2], int hits[2], double seen[2])
+{
+	bs_sim *s = game();
+	int i, k;
+
+	bs_box(s, x, 246, z0, x, 266, z1, 1);
+	s->may_edit = nobody_edits;
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo fight here\n\twait 1\n");
+	bs_add(s, 0, 1, 1, 10, gun, 31, 230.5f, 256.5f, 1, 0);
+	bs_add(s, 1, 1, 2, 10, gun, 47, 242.5f, 256.5f, -1, 0);
+	seen[0] = seen[1] = 0.0;
+	for (i = 0; i < (int)(secs * 60.0); i++) {
+		for (k = 0; k < 2; k++) {
+			s->p[k].hp = 250;       /* (a head is a rifle's 100: he does not die) */
+			s->p[k].reserve = 50;
+		}
+		bs_step(s);
+		for (k = 0; k < 2; k++)
+			seen[k] += bc_engine_bot(s->e, k)->senses.k[1 - k].visible / 60.0;
+	}
+	for (k = 0; k < 2; k++) { shots[k] = s->p[k].shots; hits[k] = s->p[k].hits; }
+	bs_free(s);
+}
+
+static void test_half_hidden(void)
+{
+	static const char *const name[3] = { "rifle", "smg", "shotgun" };
+	int gun, shots[2], hits[2];
+	double seen[2];
+
+	printf("a man partly hidden is shot where he shows\n");
+	for (gun = 0; gun < 3; gun++) {
+		half_hidden(239, G - 10, G - 2, gun, 20.0, shots, hits, seen);
+		printf("  %-7s his legs alone, under a wall, 20 s: seen %.0f s (and by him %.0f); %d rounds, %d hits\n",
+		       name[gun], seen[0], seen[1], shots[0], hits[0]);
+		CHECK(seen[0] > 10.0);
+		CHECK(hits[0] >= 3);
+		half_hidden(236, G - 2, G - 1, gun, 20.0, shots, hits, seen);
+		printf("  %-7s heads alone, over a wall: seen %.0f s and %.0f s; rounds %d and %d, hits %d and %d\n",
+		       name[gun], seen[0], seen[1], shots[0], shots[1], hits[0], hits[1]);
+		CHECK(seen[0] > 10.0 && seen[1] > 10.0);
+		CHECK(hits[0] >= 3 && hits[1] >= 3);
+		half_hidden(236, G - 10, G - 1, gun, 5.0, shots, hits, seen);
+		CHECK(shots[0] + shots[1] == 0);        /* a whole wall: nobody seen, nobody shot at */
+	}
+}
+
+/* TWO MEN FACING EACH OTHER SHOOT (the owner, babel, 2026-12-27: "sometimes a
+ * bot sees another bot but does not shoot, they look to each other and move
+ * laterally"). Each bot opens fire at a whim of its own, 0.55 to 1 of its
+ * gun's reach: with both past it, neither did. Rifles 100 apart in the open,
+ * level 10 (their reach 116), eight pairs of characters: every bot fires
+ * within 5 s; at a man with his back to it, past its whim, none does. And
+ * one distance for the wish and the trigger: a man on a tower, in range
+ * along the ground and past it in the air, was one to fight and never fired
+ * at. */
+static void test_facing(void)
+{
+	static const char *HERE = "tree=tree t:\nselect\n\tdo fight here\n\twait 1\n";
+	int k, i, j, silent = 0, past = 0, back = 0, backs = 0, tower = 0, split = 0;
+
+	printf("two men facing each other shoot, past the range each opens at\n");
+	for (k = 0; k < 8; k++) {
+		bs_sim *s = game();
+		int was[2] = { 0, 0 };
+
+		bs_start(s);
+		bs_set(s, BL_NO_PLAYER, HERE);
+		bs_add(s, 0, 1, 1, 10, BL_GUN_RIFLE, 100u + (uint32_t)k, 200.5f, 256.5f, 1, 0);
+		bs_add(s, 1, 1, 2, 10, BL_GUN_RIFLE, 200u + (uint32_t)k, 300.5f, 256.5f, -1, 0);
+		for (i = 0; i < 60 * 5; i++) {
+			s->p[0].hp = s->p[1].hp = 250;
+			bs_step(s);
+			for (j = 0; j < 2; j++) {
+				const bc_bot *b = bc_engine_bot(s->e, j);
+
+				was[j] |= b->fight.target == 1 - j && bc_engage_range(b) < 95.0f;
+			}
+		}
+		for (j = 0; j < 2; j++) { silent += !s->p[j].shots; past += was[j]; }
+		bs_free(s);
+
+		s = game();                             /* his back to it */
+		bs_start(s);
+		bs_set(s, BL_NO_PLAYER, HERE);
+		bs_add(s, 0, 1, 1, 10, BL_GUN_RIFLE, 100u + (uint32_t)k, 200.5f, 256.5f, 1, 0);
+		bs_add(s, 1, 0, 2, 5, BL_GUN_RIFLE, 1, 300.5f, 256.5f, 1, 0);
+		bs_run(s, 3.0);
+		if (bc_engage_range(bc_engine_bot(s->e, 0)) < 95.0f) { backs++; back += s->p[0].shots; }
+		bs_free(s);
+	}
+	printf("  of 16 bots %d with the other past its opening range; %d fired nothing in 5 s; at a back past it: %d bots, %d rounds\n", past, silent, backs, back);
+	CHECK(past >= 8 && silent == 0);
+	CHECK(backs >= 3 && back == 0);
+
+	for (k = 0; k < 24; k++) {
+		bs_sim *s = game();
+
+		bs_box(s, 269, 255, 4, 271, 257, G - 1, 1);
+		bs_start(s);
+		bs_set(s, BL_NO_PLAYER, HERE);
+		bs_add(s, 0, 1, 1, 10, BL_GUN_RIFLE, 300u + (uint32_t)k, 200.5f, 256.5f, 1, 0);
+		bs_add(s, 1, 0, 2, 5, BL_GUN_RIFLE, 1, 270.5f, 256.5f, 1, 0);
+		s->p[1].body.pos.z = 4.0f - 2.25f;
+		for (i = 0; i < 60; i++) {
+			const bc_bot *b;
+			float dz, r;
+
+			bs_step(s);
+			b = bc_engine_bot(s->e, 0);
+			dz = s->p[1].body.pos.z - s->p[0].body.pos.z;
+			r = bc_fire_range(b);
+			if (b->fight.target != 1 || bs_dist(s, 0, 1) > r || sqrtf(bs_dist(s, 0, 1) * bs_dist(s, 0, 1) + dz * dz) <= r) continue;
+			tower++;
+			split += bc_would_fire(b);
+		}
+		bs_free(s);
+	}
+	printf("  a man on a tower, in range along the ground only: %d ticks, %d of them one it would fire at\n", tower, split);
+	CHECK(tower > 0 && split == 0);
+}
+
 /* A GUARD STANDS ON THE FLOOR HE GUARDS. Babel's `guard @platform_watch`,
  * the platform's edge over the other side: a spot of his own toward the
  * enemy is past the edge, and the nearest floor there is the other team's
@@ -1070,6 +1209,8 @@ int main(void)
 	test_mate_in_line();
 	test_crowds();
 	test_fov_first();
+	test_half_hidden();
+	test_facing();
 	test_guard_on_its_floor();
 	test_babel_spawn_look();
 	test_investigate();

@@ -66,6 +66,8 @@
  *    and not an invisible one along the depth axis. Aiming at the head from
  *    afar mostly misses (the head box is +-0.35, the torso +-1.10): that is
  *    realistic. The level's aim_spot scales all of it; 0 is dead centre.
+ *    Of a man partly hidden, the spot is kept on what shows of him (a
+ *    person shoots at the legs he sees, not at the block before the chest).
  *  - A STALE LEAD. The aim offsets the target by an estimate of where it is
  *    going that is deliberately a fifth of a second out of date (an EMA with
  *    a 0.22s time constant) times a per-bot horizon of 0.03-0.12s. While the
@@ -169,6 +171,8 @@ typedef struct bc_aim_target {
 	                      (and on what is over the sea, of a man wading) */
 	int airborne;      /* skips the lead's staleness */
 	int id;            /* >= 0. A new id is a new engagement: a new aim spot */
+	int partly;        /* only a part of him shows (the caller has the map: bc_sight_open): ... */
+	float top, bottom; /* ... from here to here under his eye, and the spot is kept on it */
 } bc_aim_target;
 
 typedef struct bc_aim_events {

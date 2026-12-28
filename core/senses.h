@@ -310,5 +310,9 @@ void bc_senses_searched(bc_senses *s, int what);
 int bc_sight_clear(const bc_map *m, bl_vec3 eye, bl_vec3 point);
 /* Could an eye at `eye` see a body whose eye is at `body`? Three rays. */
 int bc_sight_body(const bc_map *m, bl_vec3 eye, bl_vec3 body, int crouched);
+/* Does a part of that body show, and a part not? Then the most of it that
+ * shows in one piece: from *top to *bottom under his eye. 0: all of him
+ * shows, or nothing, and they say nothing. Five rays. */
+int bc_sight_open(const bc_map *m, bl_vec3 eye, bl_vec3 body, int crouched, float *top, float *bottom);
 
 #endif

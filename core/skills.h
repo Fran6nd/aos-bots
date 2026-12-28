@@ -35,7 +35,8 @@
  *    (aim.h's cone), twice the cone to keep a burst going.
  *  - ENGAGE RANGE = the gun's reach x (0.75 + 0.23 x aggression) x a
  *    per-bot fraction re-drawn for each new target (0.55 .. 1): bots do
- *    not all open at the same distance.
+ *    not all open at the same distance. A man facing the bot is fired on
+ *    as far as the gun reaches (bc_fire_range).
  *  - RANGE KEPT: hold = clamp(engage x 0.35, 6, 18), times the bot's
  *    character here (a marksman stays out, a pusher closes). Inside
  *    hold x 1.35 the route is dropped and the bot STRAFES: sideways with
