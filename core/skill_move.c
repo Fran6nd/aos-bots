@@ -1066,6 +1066,24 @@ int bc_send_build(bc_bot *b, int x0, int y0, int z0, int x1, int y1, int z1, int
 	return 1;
 }
 
+/* a blast's crater, at the reach looked at at most: the side of the cube
+ * about it */
+enum { BLAST_REACH_MAX = 16, BLAST_SIDE = 2 * BLAST_REACH_MAX + 3 };
+
+/* what a bot takes out is judged with, the engine's (bc_takes_size): used
+ * within a call, by one bot at a time */
+struct bc_takes {
+	int keep[BC_FLOORS_MAX + BC_NAV_PROTECT_MAX][3];        /* the team's floors, and its structures' voxels */
+	/* a blast's crater: which places of the cube are in it, and those */
+	uint8_t mark[BLAST_SIDE * BLAST_SIDE * BLAST_SIDE];
+	int crater[BLAST_SIDE * BLAST_SIDE * BLAST_SIDE][3];
+};
+
+size_t bc_takes_size(void)
+{
+	return sizeof(struct bc_takes);
+}
+
 /* WHAT A BOT TAKES OUT, ONE RULE (brain.h): would taking the voxels of
  * `set` drop any of the team's structures (bc_parts_for: its blueprints'
  * voxels), or a team-mate's floor -- a voxel of the set itself, or the
@@ -1078,8 +1096,8 @@ int bc_send_build(bc_bot *b, int x0, int y0, int z0, int x1, int y1, int z1, int
  * built, nor does a blast. */
 int bc_take_drops_team(bc_bot *b, const int (*set)[3], int n_set, int own)
 {
-	static int on[BC_FLOORS_MAX + BC_NAV_PROTECT_MAX][3];
 	bc_engine *e = b->e;
+	int (*on)[3] = e->takes->keep;
 	const bl_player *me = bc_me(b);
 	const bc_nav_protect *parts = bc_parts_for(e, me->team);
 	int n, i, k, hit = 0;
@@ -1128,12 +1146,10 @@ int bc_dig_drops_team(bc_bot *b, int x, int y, int z)
 /* A BLAST's crater as the server makes it (lib_blast, crater): of the
  * points two apart within `reach` of the voxel at `at`, each one's 3x3x3
  * (a grenade's: reach 1, its own 3x3x3 alone); its own floor counts */
-enum { BLAST_REACH_MAX = 16, BLAST_SIDE = 2 * BLAST_REACH_MAX + 3 };
-
 int bc_blast_drops_team(bc_bot *b, bl_vec3 at, float reach)
 {
-	static uint8_t mark[BLAST_SIDE * BLAST_SIDE * BLAST_SIDE];
-	static int set[BLAST_SIDE * BLAST_SIDE * BLAST_SIDE][3];
+	uint8_t *mark = b->e->takes->mark;
+	int (*set)[3] = b->e->takes->crater;
 	int cx = (int)floorf(at.x), cy = (int)floorf(at.y), cz = (int)floorf(at.z), r, dx, dy, dz, ox, oy, oz, n = 0;
 	float rr;
 
@@ -1143,7 +1159,7 @@ int bc_blast_drops_team(bc_bot *b, bl_vec3 at, float reach)
 		reach = (float)BLAST_REACH_MAX;
 	rr = reach * reach;
 	r = (int)(reach / 2.0f) * 2;
-	memset(mark, 0, sizeof mark);
+	memset(mark, 0, sizeof b->e->takes->mark);
 	for (dz = -r; dz <= r; dz += 2)
 		for (dy = -r; dy <= r; dy += 2)
 			for (dx = -r; dx <= r; dx += 2) {

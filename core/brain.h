@@ -315,7 +315,7 @@ typedef struct bc_bot {
 	          * stand search (edit_stand), for another */
 	         bc_nav_node nostand[4]; double nostand_until[4]; uint8_t nostand_k, pad2_[7];
 	         double way_at;         /* bridge_to: no walkway looked for before this */
-	         } bld;    /* build_at, dig_at, build_perch, bridge_to, dig_weakest, fell (skill_build.c) */
+	         } bld;    /* build_at, dig_at, build_perch, bridge_to, dig_weakest, fell and the rest that build or dig (build_int.h) */
 	/* destroy: the structure it takes down (the other team's blocks, joined
 	 * face to face, at most BC_DESTROY_MOST), found from the place `at`,
 	 * and whether it is at it; kept when it is stopped (n 0: none) */
@@ -580,9 +580,11 @@ struct bc_engine {
 	bc_splace places[BC_SPLACES_MAX];
 	bc_blueprints *blueprints;      /* structures to build (blueprint.h) */
 	bc_structures *structures;      /* prefabs a leader may order (blueprint.h) */
-	struct bc_ways *ways;           /* skill_build.c's, for its floods over the floors */
+	struct bc_ways *ways;           /* skill_walkway.c's, for its floods over the floors */
 	struct bc_brace *brace;         /* skill_brace.c's, for the mass a cut drops */
 	struct bc_stairs *stairs;       /* skill_order.c's, for laying out what a leader orders */
+	struct bc_cuts *cuts;           /* skill_cut.c's, for the cut to make */
+	struct bc_takes *takes;         /* skill_move.c's, for what a dig or a blast would drop */
 	/* a setting too long for one record, arriving in pieces (settings.h:
 	 * "+key#total=..."): what has come so far */
 	struct {
@@ -671,13 +673,15 @@ void bc_move_still_stranded(bc_bot *b);
 void bc_move_unshut(bc_bot *b);
 /* THE LAND: more floors to get to from where one stands than any height or
  * closed room has. bc_on_the_land: it can walk away from where it stands
- * (skill_build.c, the flood bridge_to lays its walkway from) */
+ * (skill_walkway.c, the flood bridge_to lays its walkway from) */
 enum { BC_LAND_FLOORS = 8192 };
 int bc_on_the_land(const bc_bot *b);
-/* the room e->ways, e->brace and e->stairs are given */
+/* the room e->ways, e->brace, e->stairs, e->cuts and e->takes are given */
 size_t bc_ways_size(void);
 size_t bc_brace_size(void);
 size_t bc_stairs_size(void);
+size_t bc_cuts_size(void);
+size_t bc_takes_size(void);
 void bc_move_stop(bc_bot *b);
 /* PLAN: every bot waiting for a route, longest first. */
 void bc_movers_plan(bc_engine *e);
@@ -713,7 +717,7 @@ void bc_fight_select(bc_bot *b);
 /* ACT: bursts, the mate in the line, the trigger. Returns the mouse bits. */
 uint8_t bc_fight_trigger(bc_bot *b, int on_target, float dist);
 /* the trigger on the block bld.cut[0] a word shoots out (shoot_out), the
- * head along `ori`: when the round's line meets it first (skill_build.c) */
+ * head along `ori`: when the round's line meets it first (skill_cut.c) */
 uint8_t bc_block_trigger(bc_bot *b, bl_vec3 ori);
 /* the trigger on the place a word fires at (suppress: fight.sup_at), the
  * head along `ori`: when the round's line reaches it and no team-mate is
@@ -920,7 +924,7 @@ int bc_swing_ok(bc_bot *b, bl_vec3 ori);
 /* A LEADER's order: the blueprint "order<pid>" his squad builds. A
  * structure (a prefab) set on the solid voxel (x, y, z), its front toward
  * him (look: the way from him to it); "stairs", a stair from where he
- * stands up onto the floor over that voxel (skill_build.c, A STAIR TO
+ * stands up onto the floor over that voxel (skill_order.c, A STAIR TO
  * HERE). 1 posted. */
 int bc_order_build(bc_engine *e, int leader, const char *structure, int x, int y, int z, bl_vec3 look);
 /* a ping "Build <structure> [here]" naming a structure botd loaded: a
@@ -952,7 +956,7 @@ bt_status bc_follow_leader(bc_bot *b);
 float bc_grenade_threat(bc_bot *b, bl_vec3 *burst);
 /* THE TEAM'S FLOORS: the voxels its living team-mates, itself among them,
  * stand on (under each corner of a body's soles). Into `on` (BC_FLOORS_MAX
- * at most); how many. (skill_build.c) */
+ * at most); how many. (skill_cut.c) */
 enum { BC_FLOORS_MAX = BL_MAX_PLAYERS * 4 };
 int bc_team_floors(const bc_bot *b, int (*on)[3]);
 int bc_grenade_target(bc_bot *b, bl_vec3 *out);

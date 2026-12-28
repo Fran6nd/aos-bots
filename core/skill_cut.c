@@ -11,6 +11,20 @@
 #include "build_int.h"
 #include "lsd_core.h"
 
+enum { FELL_MOST = 160 };       /* fell: the voxels of a cut at most */
+
+/* what a cut is looked for with, the engine's (bc_cuts_size): used within a
+ * call, by one bot at a time (DECIDE) */
+struct bc_cuts {
+	int floors[BC_FLOORS_MAX][3];   /* the team's, while cuts are asked what they drop */
+	int level[FELL_MOST][3];        /* fell: the voxels to cut at a height */
+};
+
+size_t bc_cuts_size(void)
+{
+	return sizeof(struct bc_cuts);
+}
+
 /* --- dig_weakest <place> [voxels] ----------------------------------------
  *
  * Breaking a structure where it falls most. Of the solid voxels within
@@ -197,8 +211,8 @@ int bc_team_floors(const bc_bot *b, int (*on)[3])
  * team-mate (bc_team_floors)? */
 static int cut_drops_mate(bc_bot *b)
 {
-	static int on[BC_FLOORS_MAX][3];
 	bc_engine *e = b->e;
+	int (*on)[3] = e->cuts->floors;
 	const bc_nav_node *c = b->bld.cut;
 	int n = bc_team_floors(b, on), hit = 0;
 
@@ -242,8 +256,8 @@ struct cut_ask {
 static int cut_choose(bc_bot *b, cut_ask *q, void (*restart)(cut_ask *q))
 {
 	static const int8_t d[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
-	static int on[BC_FLOORS_MAX][3];
 	bc_engine *e = b->e;
+	int (*on)[3] = e->cuts->floors;
 	int v[3], i, pass, found = 0, best = 0, best_how = 0, n_on = bc_team_floors(b, on);
 
 	b->bld.n_cut = 0;
@@ -904,7 +918,7 @@ void bc_do_destroy_stop(void *bot, const bt_args *a)
  * (more than FELL_MOST voxels), what a zone or the server keeps, nothing a
  * floor in reach sees. */
 
-enum { FELL_MOST = 160, FELL_DEEP = 40 };
+enum { FELL_DEEP = 40 };
 static const double FELL_SECS = 3.0;    /* at the stand, and it is still there: refused (as long as a route waits) */
 
 /* the solid voxels under the corners of a body whose eye is at p, or (it
@@ -964,7 +978,7 @@ static int fell_stand(bc_bot *b, const int v[3], int place_z)
  * the nearest. Into b->bld (cut[0], from); 0 for none */
 static int fell_voxel(bc_bot *b, int (*on)[3], int n_on, int z)
 {
-	static int v[FELL_MOST][3];
+	int (*v)[3] = b->e->cuts->level;
 	const bl_player *me = bc_me(b);
 	int n = fell_level(b, on, n_on, z, v), i, best = -1;
 	float best_d = 0.0f;
@@ -991,7 +1005,7 @@ static int fell_voxel(bc_bot *b, int (*on)[3], int n_on, int z)
 /* the height to cut at; 0 for none */
 static int fell_height(bc_bot *b, int (*on)[3], int n_on)
 {
-	static int v[FELL_MOST][3];
+	int (*v)[3] = b->e->cuts->level;
 	int z, best = 0, best_n = 0, best_off = 0;
 
 	for (z = on[0][2] + 1; z <= on[0][2] + FELL_DEEP && z < BC_MAP_GROUND_Z; z++) {

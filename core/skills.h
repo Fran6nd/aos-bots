@@ -171,7 +171,8 @@ void bc_do_tactics_stop(void *bot, const bt_args *a);
 /* skill_ambush.c */
 bt_status bc_do_take_ambush(void *bot, const bt_args *a, float dt);
 void bc_do_ambush_stop(void *bot, const bt_args *a);
-/* skill_build.c */
+/* the building skills (skill_build.c's head says which file has which),
+ * and what they share with the rest */
 bt_status bc_do_build_at(void *bot, const bt_args *a, float dt);
 bt_status bc_do_dig_at(void *bot, const bt_args *a, float dt);
 bt_status bc_do_dig_weakest(void *bot, const bt_args *a, float dt);
