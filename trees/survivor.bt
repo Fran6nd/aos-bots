@@ -1,9 +1,8 @@
-# survivor.bt -- the zombie gamemode's bots beside the people, in the game of
-# waves: fetch the crate through the zombies, and bring it home.
+# survivor.bt -- zombie_sanctuary's bots beside the people: fetch the crate
+# through the zombies, and bring it home.
 #
-# Words: core/vocab.h. Grammar: core/bt.h. The mode (catalog/gamemodes/zombie)
-# gives this tree to the survivors' bots when it plays waves; in its classic
-# game they run tdm's.
+# Words: core/vocab.h. Grammar: core/bt.h. The mode
+# (catalog/gamemodes/zombie_sanctuary) gives this tree to the survivors' bots.
 #
 # The crate is the zombies' intel: it lies somewhere on the map while a wave
 # lasts, whoever of the people walks onto it has it, and carried into the

@@ -1,5 +1,5 @@
 /* zombie_tower_test.c -- the zombies' reach: a man they have no way up to is
- * brought down, or got at (bot/trees/zombie.bt, the gamemode zombie), or
+ * brought down, or got at (bot/trees/zombie.bt, a zombie gamemode), or
  * stands when the mode does not let them dig.
  *
  * The horde and what the man stands on are zombie_scene.h's: a pillar of 3

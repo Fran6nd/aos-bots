@@ -1,12 +1,12 @@
-# zombie.bt -- the zombie gamemode's zombies: run at the people and hit them.
+# zombie.bt -- the zombies of every zombie gamemode: run at the people and hit them.
 #
-# Words: core/vocab.h. Grammar: core/bt.h. The mode (catalog/gamemodes/zombie)
+# Words: core/vocab.h. Grammar: core/bt.h. lib_horde (catalog/libs/horde)
 # gives this tree to each zombie it makes; the survivors' bots, if any, run
-# tdm's.
+# the one their gamemode names.
 #
 # A zombie is a bot the SERVER has disarmed: no round in the gun and none
 # beside, the spade the only tool it can hold, no grenade thrown, no block
-# put (zombie.lua enforces each; the tree is not what keeps it so). So
+# put (lib_horde.lua enforces each; the tree is not what keeps it so). So
 # `fight` is, for it, what it is for a bot out of ammunition: close to
 # arm's length of the man, spade out, swing -- there is no word for
 # "melee" because there needs none. Nothing here fires, throws, takes
@@ -22,7 +22,7 @@
 #
 # With nobody to go for -- all dead, hidden, or in there -- it waits about
 # what the people have to fetch, the crate, where there is one (its team's
-# intel: the game of waves). The classic game has none, and it seeks.
+# intel: zombie_sanctuary). Without one, it seeks.
 #
 # Digging is the mode's rule (zombie_dig): the server tells each zombie
 # whether its routes may cut through what is in the way (the setting

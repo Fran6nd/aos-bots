@@ -1,6 +1,6 @@
 /* zombie_scene.h -- a man where zombies have no way to him, and the horde
  *
- * The horde as the server makes it (catalog/gamemodes/zombie): bots of the
+ * The horde as the server makes it (catalog/libs/horde): bots of the
  * tree zombie, no round in the gun or beside it, no grenade, no block
  * (the server's doing, kept here each tick), the mode's `zombie_dig` told
  * to the tree, each zombie's routes told theirs (`edit`), and where the man
@@ -174,7 +174,7 @@ static inline zs_result zs_play(bs_sim *s, double secs)
 
 /* --- THE RUN (the game of waves) -------------------------------------------
  *
- * One wave of zombie.lua: the people in their sanctuary, the crate (team
+ * One wave of zombie_sanctuary.lua: the people in their sanctuary, the crate (team
  * 2's intel) so far off, the horde. The mode's rules, kept here:
  *
  *   the sanctuary   a disc of ZS_R round the tent: nothing hurts a man in
@@ -226,7 +226,7 @@ static inline int zs_run_hurts(bs_sim *s, int pid)
 }
 
 /* The sanctuary as boxes, one for each run of columns as deep: what
- * zombie.lua's tell_sanctuary says */
+ * zombie_sanctuary.lua's tell_sanctuary says */
 static inline void zs_tell(bs_sim *s)
 {
 	char zone[600] = "zone=";
