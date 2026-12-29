@@ -43,8 +43,8 @@
 #include "brain_sim.h"
 #include <stdarg.h>
 
-enum { BW_G = 56, BW_ROW = 255, BW_WIDE = 256, BW_ROW2 = 253, BW_ROW2_WALLED = 251, BW_STEPS = 60, BW_WANTED_SECS = 60,
-       BW_CELLS = 64 * BW_STEPS };    /* (the band between two stairs far apart: two voxels a step on each of up to 28 rows) */
+enum { BW_G = 56, BW_ROW = 255, BW_WIDE = 256, BW_ROW2 = 253, BW_ROW2_WALLED = 251, BW_STEPS = 128, BW_WANTED_SECS = 60,
+       BW_CELLS = 4096, BW_SPAWNS = 256 };    /* (the band between two stairs far apart: two voxels a step on each of up to 28 rows) */
 
 /* the kinds of babel_stairs the sim lays */
 enum { BW_STRAIGHT, BW_CORRIDOR, BW_SPIRAL };
@@ -58,6 +58,8 @@ typedef struct {
 	int foot[2][2][3];                  /* where a body climbs on from: x, y, the ground's z */
 	int16_t step[2][2][BW_STEPS][3];    /* the steps, x y z, k = 0 the top */
 	uint8_t seen[2][2][BW_STEPS];       /* steps seen built */
+	int16_t spawn[2][BW_SPAWNS][3];     /* where the team spawns, on a map of its own (bw_lay_said) */
+	int nspawn[2];
 	double cut_at[2];                   /* when one of the team's was last cut (-1e9: never) */
 } bw_stairs;
 
@@ -359,11 +361,33 @@ static inline int bw_platform(const bs_sim *s)
 	return n;
 }
 
+/* where a body climbs onto the lowest step of a stair said (bw_lay_said):
+ * the floor beside it, at most a voxel under it, that is there -- whatever is
+ * under that floor (a mesa may be hollow) --, the column away from the
+ * platform first */
+static inline void bw_foot_said(const bs_sim *s, int team, int which, bw_stairs *st)
+{
+	const int16_t *b = bw_step(st, team, which, st->n[team - 1][which] - 1);
+	int out = team == 1 ? -1 : 1, *foot = st->foot[team - 1][which], i;
+	const int D[4][2] = { { out, 0 }, { 0, 1 }, { 0, -1 }, { -out, 0 } };
+
+	for (i = 0; i < 4; i++) {
+		int x = b[0] + D[i][0], y = b[1] + D[i][1], z;
+
+		for (z = b[2] - 2; z <= b[2] + 1; z++)
+			if (bc_map_stand_mask(s->truth, x, y) >> z & 1u && !bw_cell(st, team, which, x, y, z)) {
+				foot[0] = x; foot[1] = y; foot[2] = z;
+				return;
+			}
+	}
+}
+
 /* STAIRS AS THE REAL MODE LAYS THEM on a map of its own: the blueprints
  * dev/babel-stairs.lua --say writes, a line each (blueprint.<name>@<team>=
- * x y z floor; ...). Their steps are their floors, in the order laid, bottom
- * first. 0: not such a file. */
-static inline int bw_lay_said(const bs_sim *s, FILE *f, bw_stairs *st)
+ * x y z floor; ...), with each team's tent (tent@<team>=x y z) and the places
+ * it spawns at (spawn@<team>=x y z; ...). Their steps are their floors, in the
+ * order laid, bottom first. 0: not such a file. */
+static inline int bw_lay_said(bs_sim *s, FILE *f, bw_stairs *st)
 {
 	static const char *const NAME[3] = { "stair@", "stair2@", "widen@" };
 	static char line[1 << 16];
@@ -372,6 +396,23 @@ static inline int bw_lay_said(const bs_sim *s, FILE *f, bw_stairs *st)
 	while (fgets(line, sizeof line, f)) {
 		char *p = strchr(line, '=');
 
+		if (sscanf(line, "tent@%d=%d %d %d", &t, &x, &y, &z) == 4) {
+			if (t < 1 || t > 2) return 0;
+			s->tent[t - 1].x = (float)x + 0.5f; s->tent[t - 1].y = (float)y + 0.5f; s->tent[t - 1].z = (float)z - 2.25f;
+			continue;
+		}
+		if (sscanf(line, "spawn@%d=", &t) == 1) {
+			if (t < 1 || t > 2) return 0;
+			for (p++; sscanf(p, "%d %d %d", &x, &y, &z) == 3 && st->nspawn[t - 1] < BW_SPAWNS; p += p[0] == ';') {
+				int16_t *at = st->spawn[t - 1][st->nspawn[t - 1]++];
+
+				at[0] = (int16_t)x; at[1] = (int16_t)y; at[2] = (int16_t)z;
+				p += strcspn(p, ";\n");
+			}
+			s->spawn_at[t - 1] = (const int16_t (*)[3])st->spawn[t - 1];
+			s->spawn_n[t - 1] = st->nspawn[t - 1];
+			continue;
+		}
 		for (w = 0; w < 3 && (!p || strncmp(line, "blueprint.", 10) || strncmp(line + 10, NAME[w], strlen(NAME[w]))); w++) ;
 		if (w == 3) return 0;
 		t = p[-1] - '0';
@@ -396,9 +437,7 @@ static inline int bw_lay_said(const bs_sim *s, FILE *f, bw_stairs *st)
 				if (w == 0) return 0;
 				continue;                /* (a team with room for one) */
 			}
-			const int16_t *b = bw_step(st, t, w, st->n[t - 1][w] - 1);
-
-			bw_foot(s, t, w, st, b[0], b[1]);
+			bw_foot_said(s, t, w, st);
 		}
 	return said > 0;
 }

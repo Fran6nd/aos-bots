@@ -156,6 +156,13 @@
  *             running build_part or brace), blocks laid on its stairs and
  *             lost from them, its stairs cut, its men dead, its best stair
  *             a minute at a time (-v: each game's two teams);
+ *   levels    a second at a time, the men off their stairs by level --
+ *             level with their better stair's foot, over it or under it by
+ *             more than a harmless drop, with a walk to it or cut off --,
+ *             while a stair of theirs is whole and while none is, and what
+ *             those over it or cut off ran (levels.h; -v: each game's men over a
+ *             whole stair, by team);
+ *   first part  when each team had laid the first part of a stair;
  *   raiders   lives of the men who run dig_weakest: how long, how near the
  *             other stair's weakest step they came, how they ended. */
 #include "babel_world.h"
@@ -163,6 +170,7 @@
 #include "campgun.h"
 #include "holdfire.h"
 #include "caller.h"
+#include "levels.h"
 #include <unistd.h>
 
 enum { MEN = 2 * 32, WHAT = 400, GAMES = 256 };
@@ -645,6 +653,23 @@ static const bc_blueprint *jo_bp(const bs_sim *s, int t, int w)
 	snprintf(n, sizeof n, "stair%s.join@%d", w ? "2" : "", t + 1);
 	return s->e->blueprints ? bc_blueprint_get(s->e->blueprints, n) : NULL;
 }
+
+/* levels: what the men over their stair, or cut off from it, ran */
+static tallies lv_what[2];
+static const bs_sim *lv_sim;
+static void lv_ran(int man, int whole, int at)
+{
+	const bc_bot *b = bc_engine_bot(lv_sim->e, man);
+	char r[96], l[128];
+
+	if (!b) return;
+	runs(b, r, sizeof r);
+	snprintf(l, sizeof l, "%.80s%s  (%s)", r, b->mv.has_route ? "" : "  (no route)", LV_NAME[at]);
+	tally_add(&lv_what[whole], l);
+}
+
+static double fp_s;                         /* first part: when, summed, and by how many teams */
+static int fp_n;
 
 static void joins_look(const bs_sim *s, int game, double now)
 {
@@ -1251,6 +1276,8 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 			as_theirs[t] = theirs;
 		}
 		joins_look(s, game, now);
+		lv_sim = s;
+		lv_look(s, &st, 2 * team_size, k / 60, lv_ran);
 		/* by team, each second: the blocks of its stairs (both, the
 		 * widening row too), its builders, its dead */
 		for (t = 0; t < 2; t++) {
@@ -1258,6 +1285,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 
 			for (w = 0; w < 3; w++)
 				for (j = 0; j < st.ncell[t][w]; j++) c += bw_solid(s, st.cell[t][w][j][0], st.cell[t][w][j][1], st.cell[t][w][j][2]);
+			if (cells[t] >= 0 && c > cells[t] && !tg[t].laid) { fp_s += now; fp_n++; }
 			if (cells[t] >= 0) { if (c > cells[t]) tg[t].laid += c - cells[t]; else tg[t].lost += cells[t] - c; }
 			cells[t] = c;
 			if (k % 3600 == 0 && k / 3600 <= 5) tg[t].step[k / 3600] = (double)bw_built(s, t + 1, bw_best(s, t + 1, &st), &st) / st.n[t][bw_best(s, t + 1, &st)];
@@ -1349,6 +1377,7 @@ static int play(uint32_t seed, int secs, int team_size, int up, const char *map,
 		printf("seed %u: whole stair at %.0f / %.0f s, best %.0f%% / %.0f%% at the end; on the platform %.0f / %.0f s; captures %d %d, kills %d, falls %d, cuts %d; stale %.2f%%, longest %.0f s\n",
 		       seed, whole[0], whole[1], 100 * end[0], 100 * end[1], first_up[0], first_up[1], s->caps[1], s->caps[2],
 		       s->kills[1] + s->kills[2], fell, cut, stale_s[game], lng);
+	lv_print_game(seed, verbose);
 	replans_n += s->e->stats.replans; plans_n += s->e->stats.plans;
 	for (t = 0; t < 2; t++) {
 		char bn[16];
@@ -1522,6 +1551,11 @@ int main(int argc, char **argv)
 			printf("repairs: %.0f cuts; in the 30 s after one, steps back %.1f; its builders %.1f from the cut; its men on the stair's steps %.1f, of them not building %.1f\n",
 			       rp_cuts, rp_back / rp_cuts, rp_dist_n ? rp_dist / rp_dist_n : -1.0, rp_on / (rp_secs > 0 ? rp_secs : 1), rp_idle / (rp_secs > 0 ? rp_secs : 1));
 	}
+	printf("first part of a stair laid: by %d of %d teams, the mean of those at %.0f s\n", fp_n, team_n, fp_n ? fp_s / fp_n : -1.0);
+	lv_print();
+	for (c = 0; c < 2; c++)
+		if (lv_what[c].count)
+			tally_print(&lv_what[c], c ? "  while one is whole, what those over it or cut off ran (man-seconds):" : "  while none is, what those over it or cut off ran (man-seconds):", 14);
 	if (tg_games) {
 		printf("by team, in the %d games of %d with one whole stair (the team 1 side in %d of them):\n", tg_games, n, tg_left_won);
 		tg_print("the one with it:", &tg_sum[TG_ONE_WHOLE], tg_games, secs);

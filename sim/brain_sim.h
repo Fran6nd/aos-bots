@@ -86,6 +86,10 @@ typedef struct bs_sim {
 	double time;
 	int night, world_every, budget;
 	double respawn;             /* seconds; < 0: the dead stay dead */
+	/* the places each team spawns at, x y and the floor's z: one drawn at
+	 * each life (none: where bs_add put him, on the column's highest floor) */
+	const int16_t (*spawn_at[2])[3];
+	int spawn_n[2];
 	double water_dps;           /* health a second a wading body loses */
 	double wet[BL_MAX_PLAYERS];
 	int drowned;
@@ -494,8 +498,14 @@ static inline void bs_spawn(bs_sim *s, int pid)
 {
 	static const int mags[3] = { 10, 30, 6 }, res[3] = { 50, 120, 48 };
 	bs_player *p = &s->p[pid];
-	int fz = bc_map_floor_at_or_below(s->truth, (int)p->spawn.x, (int)p->spawn.y, 0);
+	int fz = 0;
 
+	if ((p->team == 1 || p->team == 2) && s->spawn_n[p->team - 1]) {
+		const int16_t *at = s->spawn_at[p->team - 1][bc_rng_below(&s->rng, (uint32_t)s->spawn_n[p->team - 1])];
+
+		p->spawn.x = (float)at[0] + 0.5f; p->spawn.y = (float)at[1] + 0.5f; fz = at[2] - 1;
+	}
+	fz = bc_map_floor_at_or_below(s->truth, (int)p->spawn.x, (int)p->spawn.y, fz);
 	bc_body_place(&p->body, s->truth, p->spawn.x, p->spawn.y, fz, 0);
 	p->alive = 1;
 	p->hp = 100;
