@@ -15,7 +15,8 @@
 # They are shot at on the way (`fetch` and `escort` fire at what they see),
 # but a dead one is back in a moment and the others close in on who stands:
 # six bots that stop to fight at 20 voxels brought it home in 4 games of 36,
-# six that run on in 43 of 48 (tools/hordegames.c -m).
+# six that run on in 79 of 96 (tools/hordegames.c -m, the crate 160 off and
+# more, 2026-12-29).
 
 tree survivor:
 pick every=1 sticky=0.2 noise=0

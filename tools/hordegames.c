@@ -1,7 +1,7 @@
 /* hordegames.c -- how long a man out of reach lasts against the zombies
  *
  *   hordegames [-n seeds] [-s first seed] [-t seconds] [-z zombies]
- *              [-o] [-v] [-m] [scene]
+ *              [-o] [-v] [-m [-d first,growth] [-r crate|men]] [scene]
  *
  *     -n 8     games a scene, each with its own horde (seed, seed + 1, ...)
  *     -s 1     the first game's seed
@@ -11,6 +11,10 @@
  *     -v       every 2 s of each game, what the horde runs
  *     -m       the run instead (the game of waves): a table of its waves,
  *              below; -z and -t do not count there, the mode's rules do
+ *     -d 64,24 with -m: the first wave's crate so far off, and so much
+ *              farther each wave (without: as the mode has it)
+ *     -r crate with -m: the zombies always come up round the crate, or
+ *              round the people (men), whoever has it (without: the mode)
  *     scene    only the scenes whose name holds this ("tower 3x3")
  *
  * The scenes are the tests' (sim/zombie_scene.h), the trees those of
@@ -100,7 +104,9 @@ static double median(double *t, int n)
 	return t[(n - 1) / 2];
 }
 
-static void runs_home(int n, int seed, int verbose)
+/* first: the first wave's crate so far off, growth more each wave (0: as the
+ * mode has it); rise: ZS_BY_* */
+static void runs_home(int n, int seed, int verbose, int first, int growth, int rise)
 {
 	static const int WAVES[] = { 1, 4, 7 }, PEOPLE[] = { 1, 3, 6 };
 	int pit, w, m, k;
@@ -109,7 +115,7 @@ static void runs_home(int n, int seed, int verbose)
 	for (pit = 0; pit < 2; pit++)
 		for (w = 0; w < 3; w++)
 			for (m = 0; m < 3; m++) {
-				zs_run g = { PEOPLE[m], 1, WAVES[w], WAVES[w], pit, 0 };
+				zs_run g = { PEOPLE[m], 1, WAVES[w], WAVES[w], pit, 0, first ? first + growth * (WAVES[w] - 1) : 0, rise };
 				double taken[GAMES], won[GAMES], in = 0.0, off = 0.0, us = 0.0, worst = 0.0;
 				int nt = 0, nw = 0, dead = 0, killed = 0, burnt = 0, drops = 0;
 
@@ -120,12 +126,12 @@ static void runs_home(int n, int seed, int verbose)
 
 					if (verbose)
 						for (t.over = 5.0; t.over < 60.0 && zs_living(s, 1) ; t.over += 5.0) {
-							zs_tell_wave(s, &r, t.over);
+							zs_tell_wave(s, &r, rise, t.over);
 							printf("  seed %d %3.0f s: crate %s, %d alive: ", seed + k, s->time, s->intel_holder[1] >= 0 ? "carried" : "lies", zs_living(s, 1));
 							runs(s);
 							printf("\n");
 						}
-					t = zs_tell_wave(s, &r, (double)ZS_WAVE);
+					t = zs_tell_wave(s, &r, rise, (double)ZS_WAVE);
 					if (t.taken >= 0.0) taken[nt++] = t.taken;
 					if (t.won >= 0.0) won[nw++] = t.won;
 					in += t.in; off += t.off; dead += t.dead; killed += t.killed; burnt += t.burnt; drops += t.drops;
@@ -142,9 +148,10 @@ static void runs_home(int n, int seed, int verbose)
 
 int main(int argc, char **argv)
 {
+	int first = 0, growth = 0, rise = ZS_BY_MODE;
 	int run = 0, n = 8, seed = 1, secs = 120, horde = ZS_HORDE, dig = 1, verbose = 0, c, i, k;
 
-	while ((c = getopt(argc, argv, "n:s:t:z:ovm")) != -1)
+	while ((c = getopt(argc, argv, "n:s:t:z:ovmd:r:")) != -1)
 		switch (c) {
 		case 'n': n = atoi(optarg); break;
 		case 's': seed = atoi(optarg); break;
@@ -153,8 +160,10 @@ int main(int argc, char **argv)
 		case 'o': dig = 0; break;
 		case 'v': verbose = 1; break;
 		case 'm': run = 1; break;
+		case 'd': sscanf(optarg, "%d,%d", &first, &growth); break;
+		case 'r': rise = !strcmp(optarg, "crate") ? ZS_BY_CRATE : !strcmp(optarg, "men") ? ZS_BY_MEN : ZS_BY_MODE; break;
 		default:
-			fprintf(stderr, "hordegames [-n seeds] [-s first] [-t secs] [-z zombies] [-o] [-v] [-m] [scene]\n");
+			fprintf(stderr, "hordegames [-n seeds] [-s first] [-t secs] [-z zombies] [-o] [-v] [-m [-d first,growth] [-r crate|men]] [scene]\n");
 			return 2;
 		}
 	if (n < 1 || n > GAMES || horde < 1 || horde > ZS_MAX) {
@@ -163,7 +172,7 @@ int main(int argc, char **argv)
 	}
 	if (run) {
 		printf("%d games a line, %d s at most\n", n, (int)ZS_WAVE);
-		runs_home(n, seed, verbose);
+		runs_home(n, seed, verbose, first, growth, rise);
 		return 0;
 	}
 	printf("%d games a scene, %d s at most, %d zombies, digging %s\n", n, secs, horde, dig ? "allowed" : "not allowed");
