@@ -136,7 +136,7 @@ static void ground(void)
  * in a pit, through half a wave (a wave of six: 25 zombies) */
 static void haven(int pit)
 {
-	/* its middle, its last column, on a way out two past it, in the water */
+	/* its middle, its last column, on a way out two past it, in the acid */
 	static const int AT[][2] = { { 0, 0 }, { -ZS_R, 0 }, { -ZS_R - 2, 0 }, { -ZS_R, -ZS_R } };
 	int k;
 

@@ -181,8 +181,9 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *                   it, a zombie in it burns, 25 health a second. It is told
  *                   to the engine as the mode tells it, boxes of `noentry`
  *   the clearing    ZS_CLEAR round it, where no zombie edits: water out to
- *                   ZS_WET, then a dry shore, and over the water a dry way
- *                   out on each side. All at the foot of the map, ZS_FOOT;
+ *                   ZS_WET, acid (ZS_ACID health a second), then a dry
+ *                   shore, and over the water a dry way out on each side.
+ *                   All at the foot of the map, ZS_FOOT;
  *                   in a PIT the land lies ZS_DEEP over that, and the ways go
  *                   on up to it
  *   the horde       10 alive in the first wave and 3 more in each, of level
@@ -196,7 +197,7 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *                   ZS_WAVE s are up
  *
  * The people are bots of the tree survivor, or men who stand where they are. */
-enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8, ZS_RUN = 160, ZS_GROWTH = 16 };
+enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8, ZS_ACID = 20, ZS_RUN = 160, ZS_GROWTH = 16 };
 
 /* what a zombie comes up round */
 enum { ZS_BY_MODE, ZS_BY_CRATE, ZS_BY_MEN };    /* as the mode has it; always the crate, always the people: to compare */
@@ -323,6 +324,7 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 	int i, land = ZS_FOOT - (g->pit ? ZS_DEEP : 0), horde = 10 + 3 * (g->wave - 1);
 	bs_sim *s = bs_new(land, ZS_PEOPLE + ZS_MAX + 2);
 	float a, d = (float)(g->away ? g->away : ZS_RUN + ZS_GROWTH * (g->wave - 1));
+	char acid[24];
 
 	if (horde > ZS_MAX) horde = ZS_MAX;
 	bc_rng_seed(r, seed, 5);
@@ -343,6 +345,10 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 	s->may_edit = zs_run_may;
 	s->hurts = zs_run_hurts;
 	zs_tell(s);
+	s->water_dps = ZS_ACID;
+	bs_set(s, BL_NO_PLAYER, "water=lethal");        /* as lib_botlink says it of water that hurts */
+	snprintf(acid, sizeof acid, "water.damage=%d", (int)ZS_ACID);
+	bs_set(s, BL_NO_PLAYER, acid);
 	for (i = 0; i < g->people; i++) {
 		float w = 6.2831853f * (float)i / (float)g->people;
 
