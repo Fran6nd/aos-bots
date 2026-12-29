@@ -186,21 +186,28 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *                   in a PIT the land lies ZS_DEEP over that, and the ways go
  *                   on up to it
  *   the horde       10 alive in the first wave and 3 more in each, of level
- *                   `level`; a dead one is back after 3 s, 32 to 60 from
- *                   somebody who is out. No round, no grenade, no block
- *   the crate       64 off in the first wave, 24 more in each
+ *                   `level`; a dead one is back after 3 s. They come up
+ *                   round the crate as long as it lies, 32 from it at most
+ *                   and from anybody at least, and once it is carried 32 to
+ *                   60 from somebody who is out. No round, no grenade, no block
+ *   the crate       ZS_RUN off in the first wave, ZS_GROWTH more in each
  *   won             it is carried into the sanctuary
  *   lost            the people are all dead (who dies stays dead), or
  *                   ZS_WAVE s are up
  *
  * The people are bots of the tree survivor, or men who stand where they are. */
-enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8 };
+enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8, ZS_RUN = 160, ZS_GROWTH = 16 };
+
+/* what a zombie comes up round */
+enum { ZS_BY_MODE, ZS_BY_CRATE, ZS_BY_MEN };    /* as the mode has it; always the crate, always the people: to compare */
 
 typedef struct zs_run {
 	int people, bots;       /* how many of them; do they play, or stand */
 	int wave, level;
 	int pit;
 	int night;              /* the horde knows only who shows himself */
+	int away;               /* the crate so far off; 0: as the mode has it */
+	int rise;               /* ZS_BY_* */
 } zs_run;
 
 static inline int zs_in(bl_vec3 p, int r)
@@ -270,21 +277,43 @@ static inline void zs_lay(bs_sim *s, int g)
 	}
 }
 
-/* where a zombie comes up: 32 to 60 from somebody who is out, or from the
- * crate */
-static inline void zs_rise(bs_sim *s, bc_rng *r, int pid)
+static inline int zs_outside(bl_vec3 at)
+{
+	return zs_in(at, ZS_CLEAR + ZS_DEEP) || at.x < 4.0f || at.y < 4.0f || at.x > 508.0f || at.y > 508.0f;
+}
+
+static inline bl_vec3 zs_off(bc_rng *r, bl_vec3 by, float lo, float hi)
+{
+	float a = bc_rng_range(r, -3.14159f, 3.14159f), d = bc_rng_range(r, lo, hi);
+
+	return (bl_vec3){ floorf(by.x + d * cosf(a)) + 0.5f, floorf(by.y + d * sinf(a)) + 0.5f, 0.0f };
+}
+
+/* where a zombie comes up: round the crate, or round somebody who is out
+ * (the crate, if nobody is); where there is no room round the crate for one
+ * 32 from everybody, round them too */
+static inline void zs_rise(bs_sim *s, bc_rng *r, int pid, int rise)
 {
 	bl_vec3 by = s->intel[1], at;
-	int i, n = 0;
+	int i, k, n = 0;
 
+	if (rise == ZS_BY_CRATE || (rise == ZS_BY_MODE && s->intel_holder[1] < 0))
+		for (k = 0; k < 32; k++) {
+			int near = 0;
+
+			at = zs_off(r, s->intel[1], 0.0f, 32.0f);
+			for (i = 0; i < ZS_PEOPLE; i++)
+				near |= s->p[i].used && s->p[i].alive && hypotf(zs_at(s, i).x - at.x, zs_at(s, i).y - at.y) < 32.0f;
+			if (!near && !zs_outside(at)) {
+				s->p[pid].spawn = at;
+				return;
+			}
+		}
 	for (i = 0; i < ZS_PEOPLE; i++)
 		if (s->p[i].used && s->p[i].alive && !zs_in(zs_at(s, i), ZS_CLEAR) && bc_rng_below(r, (uint32_t)++n) == 0)
 			by = zs_at(s, i);
-	do {
-		float a = bc_rng_range(r, -3.14159f, 3.14159f), d = bc_rng_range(r, 32.0f, 60.0f);
-
-		at.x = floorf(by.x + d * cosf(a)) + 0.5f; at.y = floorf(by.y + d * sinf(a)) + 0.5f; at.z = 0.0f;
-	} while (zs_in(at, ZS_CLEAR + ZS_DEEP) || at.x < 4.0f || at.y < 4.0f || at.x > 508.0f || at.y > 508.0f);
+	do at = zs_off(r, by, 32.0f, 60.0f);
+	while (zs_outside(at));
 	s->p[pid].spawn = at;
 }
 
@@ -293,7 +322,7 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 	static const int guns[3] = { BL_GUN_RIFLE, BL_GUN_SMG, BL_GUN_SHOTGUN };
 	int i, land = ZS_FOOT - (g->pit ? ZS_DEEP : 0), horde = 10 + 3 * (g->wave - 1);
 	bs_sim *s = bs_new(land, ZS_PEOPLE + ZS_MAX + 2);
-	float a, d = 64.0f + 24.0f * (float)(g->wave - 1);
+	float a, d = (float)(g->away ? g->away : ZS_RUN + ZS_GROWTH * (g->wave - 1));
 
 	if (horde > ZS_MAX) horde = ZS_MAX;
 	bc_rng_seed(r, seed, 5);
@@ -305,8 +334,12 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 	s->ctf = 1;
 	s->intel_holder[0] = s->intel_holder[1] = -1;
 	s->intel[0] = (bl_vec3){ INFINITY, INFINITY, INFINITY };        /* the mode puts it out of the map */
-	a = bc_rng_range(r, -3.14159f, 3.14159f);
-	s->intel[1] = (bl_vec3){ floorf((float)ZS_X + d * cosf(a)) + 0.5f, floorf((float)ZS_Y + d * sinf(a)) + 0.5f, (float)land };
+	do {
+		a = bc_rng_range(r, -3.14159f, 3.14159f);
+		s->intel[1].x = floorf((float)ZS_X + d * cosf(a)) + 0.5f;
+		s->intel[1].y = floorf((float)ZS_Y + d * sinf(a)) + 0.5f;
+	} while (zs_outside(s->intel[1]));
+	s->intel[1].z = (float)land;
 	s->may_edit = zs_run_may;
 	s->hurts = zs_run_hurts;
 	zs_tell(s);
@@ -318,7 +351,7 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 		if (g->bots) bs_set(s, i, "tree=survivor");
 	}
 	for (i = ZS_PEOPLE; i < ZS_PEOPLE + horde; i++) {
-		zs_rise(s, r, i);
+		zs_rise(s, r, i, g->rise);
 		bs_add(s, i, 1, 2, g->level, BL_GUN_RIFLE, seed * 1000u + (uint32_t)i, s->p[i].spawn.x, s->p[i].spawn.y, -1, 0);
 		bs_set(s, i, "tree=zombie");
 		bs_set(s, i, g->night ? "knows=shown" : "knows=1");
@@ -329,7 +362,7 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 }
 
 /* a tick of it, by the mode's rules */
-static inline void zs_wave_step(bs_sim *s, bc_rng *r)
+static inline void zs_wave_step(bs_sim *s, bc_rng *r, int rise)
 {
 	int i;
 
@@ -342,7 +375,7 @@ static inline void zs_wave_step(bs_sim *s, bc_rng *r)
 			if (s->tick % 60 == 0 && zs_in(zs_at(s, i), ZS_R))
 				bs_hurt(s, i, 25, i, zs_at(s, i), 4);
 		} else if (s->time >= p->respawn_at + 4.0) {
-			zs_rise(s, r, i);
+			zs_rise(s, r, i, rise);
 			bs_spawn(s, i);
 		}
 	}
@@ -364,7 +397,7 @@ static inline int zs_living(const bs_sim *s, int team)
  * s->respawn is -1, nobody is sent back but by zs_wave_step) */
 typedef struct zs_tale { double won, taken, over, in, off; int dead, killed, burnt, drops; } zs_tale;
 
-static inline zs_tale zs_tell_wave(bs_sim *s, bc_rng *r, double secs)
+static inline zs_tale zs_tell_wave(bs_sim *s, bc_rng *r, int rise, double secs)
 {
 	zs_tale t = { -1.0, -1.0, 0.0, 0.0, 0.0, 0, 0, 0, 0 };
 	int start = zs_living(s, 1), i;
@@ -373,7 +406,7 @@ static inline zs_tale zs_tell_wave(bs_sim *s, bc_rng *r, double secs)
 	while (s->time < secs && t.won < 0.0 && zs_living(s, 1)) {
 		int h = s->intel_holder[1];
 
-		zs_wave_step(s, r);
+		zs_wave_step(s, r, rise);
 		if (h >= 0 && t.taken < 0.0) t.taken = s->time;
 		if (h >= 0 && s->p[h].alive && zs_in(zs_at(s, h), ZS_R)) t.won = s->time;
 		for (i = 0; i < BL_MAX_PLAYERS; i++) {

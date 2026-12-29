@@ -141,14 +141,14 @@ static void haven(int pit)
 	int k;
 
 	for (k = 0; k < 4; k++) {
-		zs_run g = { 1, 0, 6, 10, pit, 0 };
+		zs_run g = { 1, 0, 6, 10, pit, 0, 0, ZS_BY_MODE };
 		bc_rng r;
 		bs_sim *s = zs_wave(&g, 1, &r);
 		zs_tale t;
 
 		bc_body_place(&s->p[0].body, s->truth, (float)(ZS_X + AT[k][0]) + 0.5f, (float)(ZS_Y + AT[k][1]) + 0.5f,
 		              k == 3 ? BC_MAP_WATER_Z : ZS_FOOT, 0);
-		t = zs_tell_wave(s, &r, 100.0);
+		t = zs_tell_wave(s, &r, ZS_BY_MODE, 100.0);
 		printf("the sanctuary%s, a man %d, %d from its middle: %s at %.0f s; %.1f zombie-seconds in it, %.0f from the crate on the average\n",
 		       pit ? " in a pit" : "", AT[k][0], AT[k][1], t.dead ? "dead" : "alive", t.over, t.in, t.off);
 		CHECK(t.in < 1.0);
@@ -161,7 +161,7 @@ static void haven(int pit)
 /* a man in the open at night, his lamp out: dead at (-1: not in 60 s) */
 static double in_the_dark(int crate)
 {
-	zs_run g = { 1, 0, 1, 10, 0, 1 };
+	zs_run g = { 1, 0, 1, 10, 0, 1, 0, ZS_BY_MODE };
 	bc_rng r;
 	bs_sim *s = zs_wave(&g, 1, &r);
 	double at;
@@ -171,7 +171,7 @@ static double in_the_dark(int crate)
 	/* a good way off, away from where they wait */
 	bc_body_place(&s->p[0].body, s->truth, 2.0f * (float)ZS_X - s->intel[1].x, 2.0f * (float)ZS_Y - s->intel[1].y, ZS_FOOT, 0);
 	if (crate) s->intel_holder[1] = 0;
-	at = zs_tell_wave(s, &r, 60.0).dead ? s->time : -1.0;
+	at = zs_tell_wave(s, &r, ZS_BY_MODE, 60.0).dead ? s->time : -1.0;
 	bs_free(s);
 	return at;
 }
@@ -193,10 +193,10 @@ static void run_home(void)
 	int k, home = 0;
 
 	for (k = 0; k < 2 * GAMES; k++) {
-		zs_run g = { 6, 1, k < GAMES ? 1 : 4, k < GAMES ? 1 : 4, k & 1, 0 };
+		zs_run g = { 6, 1, k < GAMES ? 1 : 4, k < GAMES ? 1 : 4, k & 1, 0, 0, ZS_BY_MODE };
 		bc_rng r;
 		bs_sim *s = zs_wave(&g, (uint32_t)(k + 1), &r);
-		zs_tale t = zs_tell_wave(s, &r, (double)ZS_WAVE);
+		zs_tale t = zs_tell_wave(s, &r, ZS_BY_MODE, (double)ZS_WAVE);
 
 		printf("wave %d, six bots: the crate taken at %.0f s, home at %.0f s; %d dead, %d zombies killed\n", g.wave, t.taken, t.won, t.dead, t.killed);
 		home += t.won >= 0.0;
