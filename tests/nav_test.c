@@ -595,6 +595,42 @@ static void test_steps_and_walls(void)
 		pol.nzones = 0;
 		pol.team = 0;
 	}
+	if (begin("zone_corner")) {
+		/* a dry way five wide over water, straight onto a disc with no
+		 * entry, and the goal in the water beside it: the step off the way
+		 * does not cut the disc's corner (2026-12-29, zombie_sanctuary) */
+		bc_nav_zone z[2] = {
+			{ .x0 = 118, .y0 = 98, .x1 = 137, .y1 = 102, .z0 = 0, .z1 = 63, .no_entry = 1 },
+			{ .x0 = 121, .y0 = 92, .x1 = 137, .y1 = 108, .z0 = 0, .z1 = 63, .no_entry = 1 },
+		};
+		static bc_nav_route route;
+		int side, k, shut = 0, cut = 0, home = 0;
+
+		fresh(62);
+		area_top(W.m, 108, 80, 150, 120, 63);
+		area_top(W.m, 108, 98, 137, 102, 62);
+		area_top(W.m, 121, 92, 137, 108, 62);
+		pol.zones = z;
+		pol.nzones = 2;
+		for (side = 0; side < 2; side++) {
+			r = sim_run(&W, pol, node(117, 100, 62), node(119, side ? 104 : 96, 63), 0, 2000);
+			report("zone_corner", &r);
+			shut += r.shut;
+			home += r.arrived;
+			CHECK(bc_nav_plan_begin(W.s, W.t, W.m, &pol, node(117, 100, 62), node(119, side ? 104 : 96, 63), 0));
+			CHECK(bc_nav_plan_step(W.s, 100000) == BC_NAV_DONE);
+			bc_nav_plan_route(W.s, &route);
+			for (k = 0; k < route.n; k++) {
+				bc_nav_node a = k ? route.steps[k - 1].to : route.start, b = route.steps[k].to;
+
+				cut += bc_nav_shut(z, 2, 0, b.x, a.y, a.z) || bc_nav_shut(z, 2, 0, a.x, b.y, a.z);
+			}
+		}
+		CHECK(home == 2);
+		CHECK(shut == 0 && cut == 0);
+		pol.zones = NULL;
+		pol.nzones = 0;
+	}
 	if (begin("wall_server_refuses")) {
 		/* the same, but nobody told the engine: it asks, is refused,
 		 * learns, and goes round */

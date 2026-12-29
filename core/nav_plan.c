@@ -956,6 +956,11 @@ typedef struct edge {
 	uint8_t kind, dir, runup, digs, builds, flags;
 } edge;
 
+static int shut(const bc_nav_policy *pol, int x, int y, int z)
+{
+	return bc_nav_shut(pol->zones, pol->nzones, pol->team, x, y, z);
+}
+
 /* What the policy adds to an edge's time. Negative: refused. */
 static float policy_cost(const bc_nav_search *s, bc_nav_node from, const edge *e)
 {
@@ -963,9 +968,13 @@ static float policy_cost(const bc_nav_search *s, bc_nav_node from, const edge *e
 	float c = 0.0f;
 	int i, fails;
 
-	/* a zone with no entry is never entered; a body already in it leaves */
-	if (bc_nav_shut(pol->zones, pol->nzones, pol->team, e->to.x, e->to.y, e->to.z) &&
-	    !bc_nav_shut(pol->zones, pol->nzones, pol->team, from.x, from.y, from.z))
+	/* a zone with no entry is never entered, nor its corner cut by a step
+	 * to a column corner to corner (the body is over it for half a
+	 * second); a body already in it leaves */
+	if (pol->nzones && !shut(pol, from.x, from.y, from.z) &&
+	    (shut(pol, e->to.x, e->to.y, e->to.z) ||
+	     (abs(e->to.x - from.x) == 1 && abs(e->to.y - from.y) == 1 &&
+	      (shut(pol, e->to.x, from.y, from.z) || shut(pol, from.x, e->to.y, from.z)))))
 		return -1.0f;
 	if (e->to.z >= BC_MAP_WATER_Z) {
 		/* lethal water is never entered; a body already in it wades */
