@@ -13,8 +13,8 @@
  *              below; -z and -t do not count there, the mode's rules do
  *     -d 64,24 with -m: the first wave's crate so far off, and so much
  *              farther each wave (without: as the mode has it)
- *     -r crate with -m: the zombies always come up round the crate, or
- *              round the people (men), whoever has it (without: the mode)
+ *     -r crate with -m: all the zombies are the crate's guards while it
+ *              lies, or none (men) (without: half of them, as the mode)
  *     scene    only the scenes whose name holds this ("tower 3x3")
  *
  * The scenes are the tests' (sim/zombie_scene.h), the trees those of
@@ -31,7 +31,7 @@
  * the people dead, the zombies they killed, how often the crate was
  * dropped, how long a zombie was in the sanctuary (all of them together,
  * seconds a game), how many burnt or fell to death, how far from the lying
- * crate a zombie was on the average (from the 30th second on), and think
+ * crate a guard of it was on the average (from the 30th second on), and think
  * time as above. */
 #include "zombie_scene.h"
 #include <unistd.h>

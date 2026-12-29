@@ -20,9 +20,15 @@
 # lit, a gun firing, the crate in his hands.) A man in the people's
 # sanctuary is nobody: it has no entry there (the setting `zone`, noentry).
 #
-# With nobody to go for -- all dead, hidden, or in there -- it waits about
-# what the people have to fetch, the crate, where there is one (its team's
-# intel: zombie_sanctuary). Without one, it seeks.
+# With nobody to go for -- all dead, hidden, or in there -- it waits before
+# the sanctuary's ways out, where the server names some; else it seeks, to and
+# fro between the people's base and the middle of the map.
+#
+# Some are GUARDS (zombie_sanctuary: half of them, round the crate). The
+# server says so by telling a zombie a place of its own, `@held`, and
+# forgets it when there is nothing more to hold: a guard keeps by it, whoever
+# it knows of, until one of them comes near; then it is a zombie as any other,
+# until he is far again.
 #
 # Digging is the mode's rule (zombie_dig): the server tells each zombie
 # whether its routes may cut through what is in the way (the setting
@@ -45,20 +51,45 @@ pick every=0.5 sticky=0.3 noise=0
 		do leave_water
 	option none has_order x30                 # the server said so
 		do obey
-	option none enemy_distance <= 3 x8        # a man at arm's length: hit him, whatever it was at
+	option none enemy_distance <= 3 x10       # a man at arm's length: hit him, whatever it was at
 		do fight
+	option none distance @held < 1000 x7      # a guard, wherever it is (the map is 724 across)
+		tree zombie_guard
 	option none distance enemy < 1000 x5      # a man alive, in sight or not (one option for both: one that
 		tree zombie_man                   # shows and hides at a roof's edge must not break off the digging)
 	option none always x0.1                   # nobody known: where they will come
 		tree zombie_wait
 
-# Nobody to go for: round the crate, wherever it lies -- the pick above
-# looks again all the while, and goes for the first man there is. No crate:
-# toward the people's base, as `seek` has it.
+# Nobody to go for: before one gate of theirs after another (`@gate1` to
+# `@gate4`: zombie_sanctuary's ways out, told by the server), for who comes
+# out. They are on dry land, and a way round to the next is taken before the
+# water that hurts. No gate: it seeks.
 tree zombie_wait:
 select
-	do guard our_intel 20
+	pick roll=each every=15
+		option none distance @gate1 < 1000
+			do guard @gate1 15
+		option none distance @gate2 < 1000
+			do guard @gate2 15
+		option none distance @gate3 < 1000
+			do guard @gate3 15
+		option none distance @gate4 < 1000
+			do guard @gate4 15
 	do seek
+
+# A guard: round the place, till somebody is within 48 of the guard -- well
+# inside the 128 a client draws, so that he sees them wait and may choose his
+# way, and past the 32 from him they appear at. (One that has just appeared, up
+# to 32 from the place, minds him from there.) No way to the place: as the
+# others.
+tree zombie_guard:
+pick every=0.5 sticky=0.3 noise=0
+	option none distance enemy < 48 x5
+		tree zombie_man
+	option none always
+		select
+			do guard @held 20
+			tree zombie_wait
 
 # A man out of arm's reach: at him -- `fight` is a chase as direct as it gets,
 # and it never gives up (at the foot of a tower it strafes), so it is given

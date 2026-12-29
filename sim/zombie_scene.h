@@ -187,10 +187,14 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *                   in a PIT the land lies ZS_DEEP over that, and the ways go
  *                   on up to it
  *   the horde       10 alive in the first wave and 3 more in each, of level
- *                   `level`; a dead one is back after 3 s. They come up
- *                   round the crate as long as it lies, 32 from it at most
- *                   and from anybody at least, and once it is carried 32 to
- *                   60 from somebody who is out. No round, no grenade, no block
+ *                   `level`; a dead one is back after 3 s. Every other one
+ *                   is a guard as long as the crate lies: told to hold it
+ *                   (`place.held`), it comes up 32 from it at most and from
+ *                   anybody at least. The others, and all once it is carried,
+ *                   32 to 60 from somebody who is out (from the sanctuary,
+ *                   with nobody out). With nobody to go for they wait at the
+ *                   ways out, told to their tree (`@gate1`...). No round, no
+ *                   grenade, no block
  *   the crate       ZS_RUN off in the first wave, ZS_GROWTH more in each
  *   won             it is carried into the sanctuary
  *   lost            the people are all dead (who dies stays dead), or
@@ -199,8 +203,8 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  * The people are bots of the tree survivor, or men who stand where they are. */
 enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8, ZS_ACID = 20, ZS_RUN = 160, ZS_GROWTH = 16 };
 
-/* what a zombie comes up round */
-enum { ZS_BY_MODE, ZS_BY_CRATE, ZS_BY_MEN };    /* as the mode has it; always the crate, always the people: to compare */
+/* who guards the crate */
+enum { ZS_BY_MODE, ZS_BY_CRATE, ZS_BY_MEN };    /* as the mode has it; all of them; nobody: to compare */
 
 typedef struct zs_run {
 	int people, bots;       /* how many of them; do they play, or stand */
@@ -255,6 +259,24 @@ static inline void zs_tell(bs_sim *s)
 	bs_set(s, BL_NO_PLAYER, zone);
 }
 
+/* the ways out, where the zombies wait with nobody to go for: eight past the
+ * clearing, as zombie_sanctuary.lua's tell_gates says */
+static inline void zs_tell_gates(bs_sim *s)
+{
+	enum { OUT = ZS_CLEAR + 7 };
+	static const int AT[4][2] = { { OUT, 0 }, { -OUT - 1, 0 }, { 0, OUT }, { 0, -OUT - 1 } };
+	int k;
+
+	for (k = 0; k < 4; k++) {
+		int x = ZS_X + AT[k][0], y = ZS_Y + AT[k][1], z = 0;
+		char gate[64];
+
+		while (z < ZS_FOOT && !bc_map_solid(s->truth, x, y, z)) z++;
+		snprintf(gate, sizeof gate, "place.gate%d=%.2f %.2f %.2f", k + 1, (float)x + 0.5f, (float)y + 0.5f, (float)z - 2.25f);
+		bs_set(s, BL_NO_PLAYER, gate);
+	}
+}
+
 /* the clearing and its ways out, in land whose floor is `g` */
 static inline void zs_lay(bs_sim *s, int g)
 {
@@ -290,15 +312,30 @@ static inline bl_vec3 zs_off(bc_rng *r, bl_vec3 by, float lo, float hi)
 	return (bl_vec3){ floorf(by.x + d * cosf(a)) + 0.5f, floorf(by.y + d * sinf(a)) + 0.5f, 0.0f };
 }
 
-/* where a zombie comes up: round the crate, or round somebody who is out
- * (the crate, if nobody is); where there is no room round the crate for one
- * 32 from everybody, round them too */
+/* does it hold the crate now, as lib_horde deals it */
+static inline int zs_guards(const bs_sim *s, int pid, int rise)
+{
+	return s->intel_holder[1] < 0 && (rise == ZS_BY_CRATE || (rise == ZS_BY_MODE && (pid - ZS_PEOPLE) % 2 == 0));
+}
+
+static inline void zs_tell_held(bs_sim *s, int pid, int rise)
+{
+	char held[64] = "place.held=";
+
+	if (zs_guards(s, pid, rise))
+		snprintf(held, sizeof held, "place.held=%.2f %.2f %.2f", s->intel[1].x, s->intel[1].y, s->intel[1].z - 2.25f);
+	bs_set(s, pid, held);
+}
+
+/* where a zombie comes up: a guard round the crate, another round somebody
+ * who is out (the sanctuary, if nobody is); where there is no room round the
+ * crate for one 32 from everybody, round them too */
 static inline void zs_rise(bs_sim *s, bc_rng *r, int pid, int rise)
 {
-	bl_vec3 by = s->intel[1], at;
+	bl_vec3 by = { (float)ZS_X, (float)ZS_Y, 0.0f }, at;
 	int i, k, n = 0;
 
-	if (rise == ZS_BY_CRATE || (rise == ZS_BY_MODE && s->intel_holder[1] < 0))
+	if (zs_guards(s, pid, rise))
 		for (k = 0; k < 32; k++) {
 			int near = 0;
 
@@ -345,6 +382,7 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 	s->may_edit = zs_run_may;
 	s->hurts = zs_run_hurts;
 	zs_tell(s);
+	zs_tell_gates(s);
 	s->water_dps = ZS_ACID;
 	bs_set(s, BL_NO_PLAYER, "water=lethal");        /* as lib_botlink says it of water that hurts */
 	snprintf(acid, sizeof acid, "water.damage=%d", (int)ZS_ACID);
@@ -362,6 +400,7 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 		bs_set(s, i, "tree=zombie");
 		bs_set(s, i, g->night ? "knows=shown" : "knows=1");
 		bs_set(s, i, "edit=dig");
+		zs_tell_held(s, i, g->rise);
 	}
 	bs_set(s, BL_NO_PLAYER, "zombie_dig=on");
 	return s;
@@ -376,6 +415,7 @@ static inline void zs_wave_step(bs_sim *s, bc_rng *r, int rise)
 		bs_player *p = &s->p[i];
 
 		if (!p->used || p->team != 2) continue;
+		if (s->tick % 60 == 0) zs_tell_held(s, i, rise);
 		if (p->alive) {
 			p->mag = p->reserve = p->grenades = p->blocks = 0;
 			if (s->tick % 60 == 0 && zs_in(zs_at(s, i), ZS_R))
@@ -398,16 +438,17 @@ static inline int zs_living(const bs_sim *s, int team)
 
 /* how it went: won at (-1: not), first in somebody's hands, over at; the
  * people dead, the zombies dead of them and burnt, zombie-seconds in the
- * sanctuary, the mean distance of a zombie from the crate while nobody had
- * it (from the 30th second on). (bs_kill's respawn_at is a second early:
- * s->respawn is -1, nobody is sent back but by zs_wave_step) */
-typedef struct zs_tale { double won, taken, over, in, off; int dead, killed, burnt, drops; } zs_tale;
+ * sanctuary, the mean distance of a guard from the crate while nobody had
+ * it, and of the others from the sanctuary's middle (from the 30th second
+ * on). (bs_kill's respawn_at is a second early: s->respawn is -1, nobody is
+ * sent back but by zs_wave_step) */
+typedef struct zs_tale { double won, taken, over, in, off, press; int dead, killed, burnt, drops; } zs_tale;
 
 static inline zs_tale zs_tell_wave(bs_sim *s, bc_rng *r, int rise, double secs)
 {
-	zs_tale t = { -1.0, -1.0, 0.0, 0.0, 0.0, 0, 0, 0, 0 };
+	zs_tale t = { -1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0 };
 	int start = zs_living(s, 1), i;
-	long n = 0;
+	long n = 0, m = 0;
 
 	while (s->time < secs && t.won < 0.0 && zs_living(s, 1)) {
 		int h = s->intel_holder[1];
@@ -420,13 +461,18 @@ static inline zs_tale zs_tell_wave(bs_sim *s, bc_rng *r, int rise, double secs)
 
 			if (!p->used || !p->alive || p->team != 2) continue;
 			t.in += zs_in(zs_at(s, i), ZS_R) / 60.0;
-			if (h < 0 && s->time > 30.0) {
+			if (h >= 0 || s->time <= 30.0) continue;
+			if (!zs_guards(s, i, rise)) {
+				t.press += hypotf(p->body.pos.x - (float)ZS_X, p->body.pos.y - (float)ZS_Y);
+				m++;
+			} else {
 				t.off += hypotf(p->body.pos.x - s->intel[1].x, p->body.pos.y - s->intel[1].y);
 				n++;
 			}
 		}
 	}
 	if (n) t.off /= (double)n;
+	if (m) t.press /= (double)m;
 	t.over = s->time;
 	t.dead = start - zs_living(s, 1);
 	t.killed = s->kills[1];

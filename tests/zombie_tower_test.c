@@ -12,8 +12,11 @@
  *             horde finds out, and does not dig at it for ever
  *   ground    a man on the ground is hit as before: dead in a few s
  *   haven     a man in his sanctuary is nobody to them: the horde does not
- *             go in, nor for him, and waits round the crate; the moment he is
- *             a step out of it he is dead, and still nobody goes in
+ *             go in, nor for him: half of it waits round the crate, half
+ *             before the ways out, dry. A step out of it, on the shore or on the
+ *             land by it he is dead, and still nobody goes in
+ *   guarded   the crate's half keeps by it with a man far off, and goes for
+ *             one who comes near, or who has it
  *   carrier   at night, in the dark, a man is not known; with the crate in
  *             his hands he is
  *   run       the survivors' bots fetch the crate and bring it home
@@ -136,26 +139,69 @@ static void ground(void)
  * in a pit, through half a wave (a wave of six: 25 zombies) */
 static void haven(int pit)
 {
-	/* its middle, its last column, on a way out two past it, in the acid */
-	static const int AT[][2] = { { 0, 0 }, { -ZS_R, 0 }, { -ZS_R - 2, 0 }, { -ZS_R, -ZS_R } };
+	enum { INSIDE, OUTSIDE, ACID };
+	static const struct { int x, y, where; const char *name; } AT[] = {
+		{ 0, 0, INSIDE, "in its middle" }, { -ZS_R, 0, INSIDE, "in its last column" },
+		{ -ZS_R - 2, 0, OUTSIDE, "on a way out, two past it" }, { -11, -11, OUTSIDE, "on the shore" },
+		{ -20, -20, OUTSIDE, "on the land past the clearing" }, { -ZS_R, -ZS_R, ACID, "in the acid" },
+	};
 	int k;
 
-	for (k = 0; k < 4; k++) {
+	for (k = 0; k < (int)(sizeof AT / sizeof AT[0]); k++) {
 		zs_run g = { 1, 0, 6, 10, pit, 0, 0, ZS_BY_MODE };
 		bc_rng r;
 		bs_sim *s = zs_wave(&g, 1, &r);
+		int x = ZS_X + AT[k].x, y = ZS_Y + AT[k].y, z = 0;
 		zs_tale t;
 
-		bc_body_place(&s->p[0].body, s->truth, (float)(ZS_X + AT[k][0]) + 0.5f, (float)(ZS_Y + AT[k][1]) + 0.5f,
-		              k == 3 ? BC_MAP_WATER_Z : ZS_FOOT, 0);
+		while (z < BC_MAP_WATER_Z && !bc_map_solid(s->truth, x, y, z)) z++;
+		bc_body_place(&s->p[0].body, s->truth, (float)x + 0.5f, (float)y + 0.5f, z, 0);
 		t = zs_tell_wave(s, &r, ZS_BY_MODE, 100.0);
-		printf("the sanctuary%s, a man %d, %d from its middle: %s at %.0f s; %.1f zombie-seconds in it, %.0f from the crate on the average\n",
-		       pit ? " in a pit" : "", AT[k][0], AT[k][1], t.dead ? "dead" : "alive", t.over, t.in, t.off);
+		printf("the sanctuary%s, a man %s: %s at %.0f s; %.1f zombie-seconds in it; the guards %.0f from the crate, the others %.0f from its middle; %d burnt\n",
+		       pit ? " in a pit" : "", AT[k].name, t.dead ? "dead" : "alive", t.over, t.in, t.off, t.press, t.burnt);
 		CHECK(t.in < 1.0);
-		if (k < 2) CHECK(!t.dead && s->p[0].hp == 100 && t.off < 15.0);
-		else CHECK(t.dead && t.over < 60.0);
+		if (AT[k].where == INSIDE) CHECK(!t.dead && s->p[0].hp == 100 && t.off < 15.0 && t.press < 32.0 && t.burnt == 0);
+		else if (AT[k].where == OUTSIDE) CHECK(t.dead && t.over < 60.0);
+		else CHECK(t.dead && t.over < 10.0);
 		bs_free(s);
 	}
+}
+
+static int unhurt(bs_sim *s, int pid) { (void)s; return pid != 0; }
+
+/* a man nothing hurts, `away` from the crate for a minute, or with it in his
+ * hands: how far from him its guards are on the average, from the 30th second */
+static double guards(int away, int carried)
+{
+	zs_run g = { 1, 0, 4, 4, 0, 0, 0, ZS_BY_MODE };
+	bc_rng r;
+	bs_sim *s = zs_wave(&g, 1, &r);
+	double sum = 0.0;
+	int i, n = 0;
+
+	s->hurts = unhurt;
+	bc_body_place(&s->p[0].body, s->truth, s->intel[1].x + (s->intel[1].x < 256.0f ? 1.0f : -1.0f) * (float)away, s->intel[1].y, ZS_FOOT, 0);
+	if (carried) s->intel_holder[1] = 0;
+	while (s->time < 60.0) {
+		zs_wave_step(s, &r, ZS_BY_MODE);
+		for (i = ZS_PEOPLE; i < BL_MAX_PLAYERS && s->time > 30.0; i += 2) {
+			if (!s->p[i].used || !s->p[i].alive) continue;
+			sum += hypotf(zs_at(s, i).x - zs_at(s, 0).x, zs_at(s, i).y - zs_at(s, 0).y);
+			n++;
+		}
+	}
+	bs_free(s);
+	return n ? sum / n : -1.0;
+}
+
+static void guarded(void)
+{
+	double far = guards(90, 0), near = guards(40, 0), gone = guards(90, 1);
+
+	printf("the crate's guards, from a man 90 from it: %.0f; 40 from it: %.0f; from its carrier: %.0f\n", far, near, gone);
+	CHECK(far > 75.0);       /* past the 32 they appear in and the 48 they mind */
+	CHECK(near >= 0.0 && near < 10.0);
+	CHECK(gone >= 0.0 && gone < 10.0);
 }
 
 /* a man in the open at night, his lamp out: dead at (-1: not in 60 s) */
@@ -217,6 +263,7 @@ int main(void)
 	ground();
 	haven(0);
 	haven(1);
+	guarded();
 	carrier();
 	run_home();
 	printf("%d checks, %d failed\n", checks, failed);
