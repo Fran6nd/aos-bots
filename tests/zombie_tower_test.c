@@ -132,23 +132,25 @@ static void ground(void)
 	CHECK(runner > 0.0 && runner < RUNNER_LIMIT);
 }
 
-/* one man who stands `out` columns west of the sanctuary's middle, flat or
+/* one man who stands so far from the sanctuary's middle, flat or
  * in a pit, through half a wave (a wave of six: 25 zombies) */
 static void haven(int pit)
 {
-	static const int AT[] = { 0, -ZS_R, -ZS_R - 2 };        /* its middle, its last column, two past it */
+	/* its middle, its last column, on a way out two past it, in the water */
+	static const int AT[][2] = { { 0, 0 }, { -ZS_R, 0 }, { -ZS_R - 2, 0 }, { -ZS_R, -ZS_R } };
 	int k;
 
-	for (k = 0; k < 3; k++) {
+	for (k = 0; k < 4; k++) {
 		zs_run g = { 1, 0, 6, 10, pit, 0 };
 		bc_rng r;
 		bs_sim *s = zs_wave(&g, 1, &r);
 		zs_tale t;
 
-		bc_body_place(&s->p[0].body, s->truth, (float)(ZS_X + AT[k]) + 0.5f, (float)ZS_Y + 0.5f, (int)s->tent[0].z, 0);
+		bc_body_place(&s->p[0].body, s->truth, (float)(ZS_X + AT[k][0]) + 0.5f, (float)(ZS_Y + AT[k][1]) + 0.5f,
+		              k == 3 ? BC_MAP_WATER_Z : ZS_FOOT, 0);
 		t = zs_tell_wave(s, &r, 100.0);
-		printf("the sanctuary%s, a man %d from its middle: %s at %.0f s; %.1f zombie-seconds in it, %.0f from the crate on the average\n",
-		       pit ? " in a pit" : "", -AT[k], t.dead ? "dead" : "alive", t.over, t.in, t.off);
+		printf("the sanctuary%s, a man %d, %d from its middle: %s at %.0f s; %.1f zombie-seconds in it, %.0f from the crate on the average\n",
+		       pit ? " in a pit" : "", AT[k][0], AT[k][1], t.dead ? "dead" : "alive", t.over, t.in, t.off);
 		CHECK(t.in < 1.0);
 		if (k < 2) CHECK(!t.dead && s->p[0].hp == 100 && t.off < 15.0);
 		else CHECK(t.dead && t.over < 60.0);
@@ -167,7 +169,7 @@ static double in_the_dark(int crate)
 	s->night = 1;
 	bs_set(s, BL_NO_PLAYER, "night.sight=1");
 	/* a good way off, away from where they wait */
-	bc_body_place(&s->p[0].body, s->truth, 2.0f * (float)ZS_X - s->intel[1].x, 2.0f * (float)ZS_Y - s->intel[1].y, ZS_G, 0);
+	bc_body_place(&s->p[0].body, s->truth, 2.0f * (float)ZS_X - s->intel[1].x, 2.0f * (float)ZS_Y - s->intel[1].y, ZS_FOOT, 0);
 	if (crate) s->intel_holder[1] = 0;
 	at = zs_tell_wave(s, &r, 60.0).dead ? s->time : -1.0;
 	bs_free(s);

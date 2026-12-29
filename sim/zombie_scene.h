@@ -180,8 +180,11 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *   the sanctuary   a disc of ZS_R round the tent: nothing hurts a man in
  *                   it, a zombie in it burns, 25 health a second. It is told
  *                   to the engine as the mode tells it, boxes of `noentry`
- *   the clearing    ZS_CLEAR round it, where no zombie edits; in a PIT the
- *                   land lies ZS_DEEP over its floor, a way up cut on each side
+ *   the clearing    ZS_CLEAR round it, where no zombie edits: water out to
+ *                   ZS_WET, then a dry shore, and over the water a dry way
+ *                   out on each side. All at the foot of the map, ZS_FOOT;
+ *                   in a PIT the land lies ZS_DEEP over that, and the ways go
+ *                   on up to it
  *   the horde       10 alive in the first wave and 3 more in each, of level
  *                   `level`; a dead one is back after 3 s, 32 to 60 from
  *                   somebody who is out. No round, no grenade, no block
@@ -191,7 +194,7 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *                   ZS_WAVE s are up
  *
  * The people are bots of the tree survivor, or men who stand where they are. */
-enum { ZS_R = 8, ZS_CLEAR = 16, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8 };
+enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8 };
 
 typedef struct zs_run {
 	int people, bots;       /* how many of them; do they play, or stand */
@@ -244,21 +247,26 @@ static inline void zs_tell(bs_sim *s)
 	bs_set(s, BL_NO_PLAYER, zone);
 }
 
-static inline void zs_dig_pit(bs_sim *s)
+/* the clearing and its ways out, in land whose floor is `g` */
+static inline void zs_lay(bs_sim *s, int g)
 {
 	int x, y, z, k;
 
 	for (y = ZS_Y - ZS_CLEAR; y < ZS_Y + ZS_CLEAR; y++)
-		for (x = ZS_X - ZS_CLEAR; x < ZS_X + ZS_CLEAR; x++)
-			for (z = ZS_G; z < ZS_G + ZS_DEEP && zs_in((bl_vec3){ (float)x, (float)y, 0.0f }, ZS_CLEAR); z++)
-				bc_map_set(s->truth, x, y, z, 0);
-	for (k = -2; k < ZS_DEEP; k++) {
-		int floor = ZS_G + ZS_DEEP - (k > 0 ? k : 0), out = ZS_CLEAR + k;
+		for (x = ZS_X - ZS_CLEAR; x < ZS_X + ZS_CLEAR; x++) {
+			bl_vec3 at = { (float)x, (float)y, 0.0f };
+			int wet = zs_in(at, ZS_WET) && !zs_in(at, ZS_R) && abs(x - ZS_X) > 2 && abs(y - ZS_Y) > 2;
+			int floor = wet ? BC_MAP_WATER_Z : ZS_FOOT;
 
-		bs_box(s, ZS_X + out - 1, ZS_Y - 2, ZS_G, ZS_X + out - 1, ZS_Y + 2, floor - 1, 0);
-		bs_box(s, ZS_X - out, ZS_Y - 2, ZS_G, ZS_X - out, ZS_Y + 2, floor - 1, 0);
-		bs_box(s, ZS_X - 2, ZS_Y + out - 1, ZS_G, ZS_X + 2, ZS_Y + out - 1, floor - 1, 0);
-		bs_box(s, ZS_X - 2, ZS_Y - out, ZS_G, ZS_X + 2, ZS_Y - out, floor - 1, 0);
+			for (z = g; z < floor && zs_in(at, ZS_CLEAR); z++) bc_map_set(s->truth, x, y, z, 0);
+		}
+	for (k = 1; k < ZS_FOOT - g; k++) {
+		int floor = ZS_FOOT - k, out = ZS_CLEAR + k;
+
+		bs_box(s, ZS_X + out - 1, ZS_Y - 2, g, ZS_X + out - 1, ZS_Y + 2, floor - 1, 0);
+		bs_box(s, ZS_X - out, ZS_Y - 2, g, ZS_X - out, ZS_Y + 2, floor - 1, 0);
+		bs_box(s, ZS_X - 2, ZS_Y + out - 1, g, ZS_X + 2, ZS_Y + out - 1, floor - 1, 0);
+		bs_box(s, ZS_X - 2, ZS_Y - out, g, ZS_X + 2, ZS_Y - out, floor - 1, 0);
 	}
 }
 
@@ -283,25 +291,22 @@ static inline void zs_rise(bs_sim *s, bc_rng *r, int pid)
 static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 {
 	static const int guns[3] = { BL_GUN_RIFLE, BL_GUN_SMG, BL_GUN_SHOTGUN };
-	bs_sim *s = bs_new(ZS_G, ZS_PEOPLE + ZS_MAX + 2);
-	int i, floor = ZS_G, horde = 10 + 3 * (g->wave - 1);
+	int i, land = ZS_FOOT - (g->pit ? ZS_DEEP : 0), horde = 10 + 3 * (g->wave - 1);
+	bs_sim *s = bs_new(land, ZS_PEOPLE + ZS_MAX + 2);
 	float a, d = 64.0f + 24.0f * (float)(g->wave - 1);
 
 	if (horde > ZS_MAX) horde = ZS_MAX;
 	bc_rng_seed(r, seed, 5);
-	if (g->pit) {
-		zs_dig_pit(s);
-		floor += ZS_DEEP;
-	}
+	zs_lay(s, land);
 	bs_start(s);
 	s->have_tents = 1;
-	s->tent[0] = (bl_vec3){ (float)ZS_X, (float)ZS_Y, (float)floor };
-	s->tent[1] = (bl_vec3){ 60.0f, 60.0f, (float)ZS_G };
+	s->tent[0] = (bl_vec3){ (float)ZS_X, (float)ZS_Y, (float)ZS_FOOT };
+	s->tent[1] = (bl_vec3){ 60.0f, 60.0f, (float)land };
 	s->ctf = 1;
 	s->intel_holder[0] = s->intel_holder[1] = -1;
 	s->intel[0] = (bl_vec3){ INFINITY, INFINITY, INFINITY };        /* the mode puts it out of the map */
 	a = bc_rng_range(r, -3.14159f, 3.14159f);
-	s->intel[1] = (bl_vec3){ floorf((float)ZS_X + d * cosf(a)) + 0.5f, floorf((float)ZS_Y + d * sinf(a)) + 0.5f, (float)ZS_G };
+	s->intel[1] = (bl_vec3){ floorf((float)ZS_X + d * cosf(a)) + 0.5f, floorf((float)ZS_Y + d * sinf(a)) + 0.5f, (float)land };
 	s->may_edit = zs_run_may;
 	s->hurts = zs_run_hurts;
 	zs_tell(s);
