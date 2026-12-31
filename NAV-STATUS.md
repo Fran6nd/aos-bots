@@ -17,6 +17,18 @@ Real maps are not in the repo. Tests that want them read a directory of
 used below were copied out of the `lsd-demo` container
 (`docker cp lsd-demo:/data/maps/<name>.vxl <dir>/`).
 
+## A guard's post can be walked back from (2026-12-31, WORK.md item 71)
+
+`guard` took the nearest floor eight columns off toward the enemy, however
+far under the place: on HaLongBabel's cliff 1129 of the 1496 posts at team
+1's stair's foot had no walk back to it, and men stood there cut off. A post
+is now one of the floors a man walks to from the place and back from
+(bc_floors_back: steps of two at most, no drop), level with it if there is
+one, and on no part of the team's structures: the floors that join a half
+built stair's top are its steps, and guards there kept the builders off them
+(50 whole stairs of 64, not 60). skills_test.c, a ledge over terraces and a
+half built stair.
+
 ## By a climb that stands (2026-12-29, WORK.md item 71)
 
 Men on a cliff over their whole stair (HaLongBabel) stood `planning`: with

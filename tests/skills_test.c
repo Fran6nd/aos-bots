@@ -450,6 +450,98 @@ static void test_guard_on_its_floor(void)
 	bs_free(s);
 }
 
+/* A GUARD CAN WALK BACK TO WHAT HE GUARDS. A stair's foot on a cliff
+ * (HaLongBabel): nothing level with it within eight toward the enemy, and
+ * the nearest floor there is the ground below, down a drop: the guards went,
+ * and stood at their posts cut off. A place on a short ledge, a wall behind
+ * it, and before it the cliff going down in terraces eight apart -- a drop
+ * that does not hurt, and no way back up: ten guards on it stay up there. */
+static void test_guard_not_cut_off(void)
+{
+	bs_sim *s = bs_new(G, 12);
+	int i, off = 0, dead = 0, L = G - 24, N = 10;
+
+	printf("guards of a place on a ledge, terraces under it toward the enemy, eight apart: on the ledge\n");
+	s->have_tents = 1;
+	s->tent[0].x = 150.5f; s->tent[0].y = 256.5f; s->tent[0].z = (float)G - 2.25f;
+	s->tent[1].x = 361.5f; s->tent[1].y = 256.5f; s->tent[1].z = (float)G - 2.25f;
+	bs_box(s, 200, 240, L - 8, 225, 272, G, 1);         /* the cliff over it */
+	bs_box(s, 226, 253, L, 229, 259, G, 1);             /* the ledge */
+	bs_box(s, 230, 240, L + 8, 233, 272, G, 1);         /* the terraces under it */
+	bs_box(s, 234, 240, L + 16, 237, 272, G, 1);
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
+	bs_set(s, BL_NO_PLAYER, "edit=none");
+	{
+		char place[64];
+
+		snprintf(place, sizeof place, "place.foot=227.50 256.50 %.2f", (double)L - 2.25);
+		bs_set(s, BL_NO_PLAYER, place);
+	}
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo guard @foot 10\n\twait 1\n");
+	for (i = 0; i < N; i++) {
+		bs_add(s, i, 1, 1, 6, BL_GUN_RIFLE, 8300u + (uint32_t)i * 13u, 227.5f + (float)(i % 2), 254.5f + (float)(i / 2), 1, 0);
+		s->p[i].body.pos.z = (float)L - 2.25f;
+	}
+	bs_run(s, 30.0);
+	for (i = 0; i < N; i++) {
+		dead += !s->p[i].alive;
+		off += s->p[i].alive && bc_body_feet(&s->p[i].body) > (float)L + 0.5f;
+	}
+	printf("  of %d: %d under the ledge, %d dead\n", N, off, dead);
+	CHECK(off == 0);
+	CHECK(dead == 0);
+	bs_free(s);
+}
+
+/* NOR ON THE STAIR BEING BUILT. The floors that join an unfinished stair's
+ * top are its own steps: posted there the guards stood where the next ones
+ * go, and fewer stairs were finished (2026-12-31: HaLongBabel, 0.3 a game).
+ * A stair half built out from a mesa, the ground under it out of reach, ten
+ * guards of its top: no post on a part of it. */
+static void test_guard_off_the_stair(void)
+{
+	bs_sim *s = bs_new(G, 12);
+	const bc_nav_protect *parts;
+	char t[2048];
+	int i, k, n, on = 0, posts = 0, N = 10, STEPS = 20, BUILT = 10, M = G - 16;
+
+	printf("guards of the top of a stair half built out from a mesa: not on its steps\n");
+	s->have_tents = 1;
+	s->tent[0].x = 150.5f; s->tent[0].y = 256.5f; s->tent[0].z = (float)G - 2.25f;
+	s->tent[1].x = 361.5f; s->tent[1].y = 256.5f; s->tent[1].z = (float)G - 2.25f;
+	bs_box(s, 200, 244, M, 219, 268, G, 1);             /* the mesa */
+	n = snprintf(t, sizeof t, "blueprint.stair@1=");
+	for (k = 0; k < STEPS; k++) {
+		n += snprintf(t + n, sizeof t - (size_t)n, "%s%d 256 %d floor", k ? "; " : "", 220 + k, M - 1 - k);
+		if (k < BUILT) bs_box(s, 220 + k, 256, M - 1 - k, 220 + k, 256, M - 1 - k, 1);
+	}
+	bs_start(s);
+	bs_set(s, BL_NO_PLAYER, "leaders.per=0");
+	bs_set(s, BL_NO_PLAYER, "edit=none");
+	bs_set(s, BL_NO_PLAYER, t);
+	snprintf(t, sizeof t, "place.top=%.2f 256.50 %.2f", 220 + BUILT - 0.5, (double)(M - BUILT) - 2.25);
+	bs_set(s, BL_NO_PLAYER, t);
+	bs_set(s, BL_NO_PLAYER, "tree=tree t:\nselect\n\tdo guard @top 30\n\twait 1\n");
+	for (i = 0; i < N; i++)
+		bs_add(s, i, 1, 1, 6, BL_GUN_RIFLE, 8400u + (uint32_t)i * 13u, 205.5f, 247.5f + 2.0f * (float)i, 1, 0);
+	for (i = 0; i < N; i++)
+		s->p[i].body.pos.z = (float)M - 2.25f;
+	bs_run(s, 3.0);
+	parts = bc_parts_for(s->e, 1);
+	for (i = 0; i < N; i++) {
+		const bc_bot *b = &s->e->bots[i];
+
+		posts += b->guard.started;
+		on += b->guard.started && parts &&
+		      bc_nav_protect_has(parts, (int)b->guard.spot.x, (int)b->guard.spot.y, (int)floorf(b->guard.spot.z + 2.75f));
+	}
+	printf("  of %d posts, %d on the stair\n", posts, on);
+	CHECK(posts == N);
+	CHECK(on == 0);
+	bs_free(s);
+}
+
 /* BABEL, A MAN JUST SPAWNED looks up at the platform's edge over his spawn
  * first (the owner: "on spawn every bot must look at the platform to see
  * if enemies are spawn-killing; if so, engage"): one of theirs stands on
@@ -1212,6 +1304,8 @@ int main(void)
 	test_half_hidden();
 	test_facing();
 	test_guard_on_its_floor();
+	test_guard_not_cut_off();
+	test_guard_off_the_stair();
 	test_babel_spawn_look();
 	test_investigate();
 	test_orders();

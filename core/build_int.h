@@ -41,6 +41,13 @@ int bc_held_part(const bc_bot *b, const bc_blueprint *bp);
 /* a blueprint's cell at (x, y, z), nothing else said of it */
 void bc_link_cell(bc_bp_cell *c, int x, int y, int z);
 
+/* --- skill_walkway.c -------------------------------------------------- */
+
+/* the floors a man walks to from `at` and back from, nearest first (some two
+ * thousand at most): how many. The engine's own room, until the next call
+ * that floods (DECIDE, one bot at a time) */
+int bc_floors_back(const bc_engine *e, bc_nav_node at, const bc_nav_node **out);
+
 /* --- skill_order.c: floors, and the sides of one ---------------------- */
 
 int bc_air_at(const bc_map *m, int x, int y, int z);

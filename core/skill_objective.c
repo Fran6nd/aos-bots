@@ -51,6 +51,7 @@
 #include <string.h>
 
 #include "brain.h"
+#include "build_int.h"
 
 static float flat(bl_vec3 a, bl_vec3 b)
 {
@@ -564,6 +565,57 @@ bt_status bc_do_intercept(void *bot, const bt_args *a, float dt)
 
 /* --- guard [place] [secs] ------------------------------------------------- */
 
+/* A GUARD'S POST: a floor r from the place, toward yaw, that he walks to from
+ * the place AND BACK (bc_floors_back) -- on the floor it guards: level with
+ * the place, a step either way, round to either side of the way they come
+ * (past a platform's edge, the nearest floor that way is the other team's
+ * stair, or the ground); none level, the first such that joins it; none at
+ * all, the nearest to there of the floors that do. By how near it was alone,
+ * the guards of a stair's foot on a cliff were posted 9 to 36 under it, down
+ * a drop, and stood there cut off (HaLongBabel, 2026-12-31: 1129 posts of
+ * 1496). Nor on a part of the team's own structures: men build there and
+ * climb (the floors that join an unfinished stair's top are its steps). 0: no
+ * such floor. */
+static int guard_post(bc_engine *e, int team, bl_vec3 place, float yaw, float r, bc_nav_node *post)
+{
+	const int fz = (int)floorf(place.z + 2.75f);
+	const bc_nav_protect *parts = bc_parts_for(e, team);
+	const bc_nav_node *back;
+	bc_nav_node at, n;
+	int k, i, count, found = 0, near = 1 << 30;
+
+	if (!bc_nav_snap_dry(e->map, (int)place.x, (int)place.y, fz, 4, &at))
+		return 0;
+	count = bc_floors_back(e, at, &back);
+	for (k = 0; k < 5; k++) {
+		float w = yaw + (k & 1 ? 0.7853982f : -0.7853982f) * (float)((k + 1) / 2);      /* 45 degrees a try */
+
+		if (!bc_nav_snap_dry(e->map, (int)clampf(place.x + cosf(w) * r, 3.0f, 508.0f),
+		                     (int)clampf(place.y + sinf(w) * r, 3.0f, 508.0f), fz, 4, &n))
+			continue;
+		for (i = 0; i < count && (back[i].x != n.x || back[i].y != n.y || back[i].z != n.z); i++)
+			;
+		if (i == count || (parts && bc_nav_protect_has(parts, n.x, n.y, n.z)))
+			continue;
+		if (n.z - fz <= 1 && fz - n.z <= 1) {
+			*post = n;
+			return 1;
+		}
+		if (!found++)
+			*post = n;
+	}
+	for (i = 0; i < count && !found; i++) {
+		int dx = back[i].x - (int)(place.x + cosf(yaw) * r), dy = back[i].y - (int)(place.y + sinf(yaw) * r), dz = back[i].z - at.z;
+
+		if (dx * dx + dy * dy + dz * dz >= near || back[i].z >= BC_MAP_WATER_Z || bc_map_is_water(e->map, back[i].x, back[i].y) ||
+		    (parts && bc_nav_protect_has(parts, back[i].x, back[i].y, back[i].z)))
+			continue;
+		near = dx * dx + dy * dy + dz * dz;
+		*post = back[i];
+	}
+	return found || near < 1 << 30;
+}
+
 bt_status bc_do_guard(void *bot, const bt_args *a, float dt)
 {
 	bc_bot *b = bot;
@@ -587,27 +639,10 @@ bt_status bc_do_guard(void *bot, const bt_args *a, float dt)
 		}
 		r = 4.0f + 4.0f * fabsf(cosf(b->station_bearing * 1.7f));
 		b->guard.spot = place;
-		if (e->have_map) {
-			/* on the floor it guards: level with the place, a step either
-			 * way, round to either side of the way they come (past a
-			 * platform's edge, the nearest floor that way is the other
-			 * team's stair, or the ground); none level, the first found */
-			int fz = (int)floorf(place.z + 2.75f), k, found = 0, level = 0;
-
-			for (k = 0; k < 5 && !level; k++) {
-				float w = yaw + (k & 1 ? 0.7853982f : -0.7853982f) * (float)((k + 1) / 2);      /* 45 degrees a try */
-
-				if (!bc_nav_snap_dry(e->map, (int)clampf(place.x + cosf(w) * r, 3.0f, 508.0f),
-				                     (int)clampf(place.y + sinf(w) * r, 3.0f, 508.0f), fz, 4, &n))
-					continue;
-				level = n.z - fz <= 1 && fz - n.z <= 1;
-				if (found && !level)
-					continue;
-				found = 1;
-				b->guard.spot.x = (float)n.x + 0.5f;
-				b->guard.spot.y = (float)n.y + 0.5f;
-				b->guard.spot.z = (float)n.z - 2.25f;
-			}
+		if (e->have_map && guard_post(e, me->team, place, yaw, r, &n)) {
+			b->guard.spot.x = (float)n.x + 0.5f;
+			b->guard.spot.y = (float)n.y + 0.5f;
+			b->guard.spot.z = (float)n.z - 2.25f;
 		}
 		b->guard.place = place;
 		b->guard.started = 1;

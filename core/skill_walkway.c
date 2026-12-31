@@ -163,6 +163,47 @@ static int floors_walked(const bc_engine *e, bc_nav_node at, int hx, int hy, int
 	return floors_from(e->map, 1, hx, hy, hz, level_only, off, out, NULL, e->ways->slot, max, there);
 }
 
+/* THE FLOORS ROUND ONE, THERE AND BACK (build_int.h): a step at a time, up
+ * or down as much as a man climbs, so that whoever walks to one of them walks
+ * back; no drop, no hop. Nearest first; the first of them is `at`. */
+enum { BACK_FLOORS = 2048, BACK_CLIMB = 2 };
+
+int bc_floors_back(const bc_engine *e, bc_nav_node at, const bc_nav_node **out)
+{
+	static const int S[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	const bc_map *m = e->map;
+	bc_nav_node *floors = e->ways->floors;
+	int16_t *slot = e->ways->slot;
+	int n = 1, head, k, s, z;
+
+	for (k = 0; k < WAY_HASH; k++) slot[k] = -1;
+	floors[0] = at;
+	slot[way_find(slot, floors, at.x, at.y, at.z)] = 0;
+	for (head = 0; head < n; head++) {
+		const bc_nav_node f = floors[head];
+
+		for (s = 0; s < 4; s++)
+			for (z = f.z - BACK_CLIMB; z <= f.z + BACK_CLIMB && n < BACK_FLOORS; z++) {
+				int x = f.x + S[s][0], y = f.y + S[s][1], low = z > f.z ? z : f.z, high = z > f.z ? f.z : z, room = 1;
+				uint32_t h;
+
+				if (!bc_floor_at(m, x, y, z))
+					continue;
+				/* over the lower one: the climber's head */
+				for (k = high - 3; k < low - 3; k++)
+					room &= z > f.z ? bc_air_at(m, x, y, k) : bc_air_at(m, f.x, f.y, k);
+				h = way_find(slot, floors, x, y, z);
+				if (!room || slot[h] >= 0)
+					continue;
+				slot[h] = (int16_t)n;
+				floors[n].x = (int16_t)x; floors[n].y = (int16_t)y; floors[n].z = (int16_t)z;
+				n++;
+			}
+	}
+	*out = floors;
+	return n;
+}
+
 /* on the LAND: more floors to walk to from where it stands (WAY_FLOORS)
  * than any height or room has. In the air: from the floor under it. With
  * no floor of its own (no room to stand, a notch) it is not. */

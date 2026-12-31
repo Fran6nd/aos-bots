@@ -1343,7 +1343,7 @@ static const word WORDS[] = {
 	{ .kind = BT_WORD_ACTION, .name = "intercept", .action = bc_do_intercept, .stop = bc_do_objective_stop,
 	  .doc = "cut off the enemy who carries this team's intel: to the point of his way home it can reach before he does, and fight him on sight. RUNNING; FAILURE nobody has it" },
 	{ .kind = BT_WORD_ACTION, .name = "guard", ARGS(PLACE_OPT("own_intel"), NOPT("secs", 30.0f)), .action = bc_do_guard, .stop = bc_do_objective_stop,
-	  .doc = "hold near a place (default own_intel) at a spot of its own on the side the enemy comes from, level with the place where there is such a floor (not down the stair at a platform's edge), crouched if careful, watching that way, shooting what appears. SUCCESS after secs (default 30); FAILURE no such place, no way" },
+	  .doc = "hold near a place (default own_intel) at a spot of its own on the side the enemy comes from, where it can walk to from the place and back (never down a drop it cannot climb, nor on its team's structures), level with it where there is such a floor (not down the stair at a platform's edge), crouched if careful, watching that way, shooting what appears. SUCCESS after secs (default 30); FAILURE no such place, no way" },
 	/* leaders and their men; who is on guard */
 	{ .kind = BT_WORD_COND, .name = "is_leader", .cond = c_is_leader,
 	  .doc = "it is one of its team's leaders (drawn by lot by the engine; it is not told otherwise)" },
