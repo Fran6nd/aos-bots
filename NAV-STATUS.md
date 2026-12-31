@@ -17,6 +17,19 @@ Real maps are not in the repo. Tests that want them read a directory of
 used below were copied out of the `lsd-demo` container
 (`docker cp lsd-demo:/data/maps/<name>.vxl <dir>/`).
 
+## By a climb that stands (2026-12-29, WORK.md item 71)
+
+Men on a cliff over their whole stair (HaLongBabel) stood `planning`: with
+digging allowed, 180 000 to 370 000 expansions to the platform, where the
+walk to the stair's foot takes 3 500 and the way up it 1 300. A goal that
+capped searches get no nearer to, with a structure of said floors of its own team's leading
+up to it, is now gone to by that structure's foot, on foot, before the long
+search is tried (skill_move.c, BY A CLIMB THAT STANDS). Either team's stair
+cost Soutskirt a capture a game (32 games, -0.97 +- 0.44; own: -0.06). A failed walk there
+is remembered by the team for on foot only. Tried before the first partial
+route instead, it kept men under a cliff from the long search that got them
+out: the searches were all taken. babel_cliff_test.c.
+
 ## An expansion in land that may be dug (2026-12-03, WORK.md item 44)
 
 A think's budget is a count of expansions (3000, or 75 a bot), so a

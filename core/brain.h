@@ -88,6 +88,8 @@ enum { BC_COVER_HIDE = 0, BC_COVER_ADVANCE, BC_COVER_BACK, BC_COVER_VIEW };
 enum { BC_MOVE_NONE = 0, BC_MOVE_GOTO, BC_MOVE_FREE };
 enum { BC_LOOK_AHEAD = 0, BC_LOOK_POINT, BC_LOOK_TARGET };
 enum { BC_MV_IDLE = 0, BC_MV_PLANNING, BC_MV_FOLLOWING, BC_MV_ARRIVED, BC_MV_FAILED };
+/* a goal's way by a climb that stands (skill_move.c, BY A CLIMB THAT STANDS) */
+enum { BC_CLIMB_NONE = 0, BC_CLIMB_TO, BC_CLIMB_DONE };
 enum { BC_LAMP_AUTO = 0, BC_LAMP_ON, BC_LAMP_OFF };
 
 /* What the last decision wants of the body until the next one. */
@@ -130,6 +132,8 @@ typedef struct bc_mover {
 	bc_nav_node plan_from;  /* where the plan in hand started */
 	bc_nav_node first_from; /* where the first plan for this goal started */
 	float partial_d;        /* how far from the goal the last partial route ended */
+	uint8_t climb;          /* BC_CLIMB_*: this goal's searches go to `climb_foot` first; been there, or no way */
+	bc_nav_node climb_foot;
 	uint8_t nocap;          /* this goal's next search runs to its end */
 	uint8_t noway;          /* searches in a row that found no way to anywhere */
 	uint8_t exact;          /* the goal is that very floor (bc_move_to_raw) */

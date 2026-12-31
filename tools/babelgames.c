@@ -659,12 +659,14 @@ static tallies lv_what[2];
 static const bs_sim *lv_sim;
 static void lv_ran(int man, int whole, int at)
 {
+	static const char *const NO_ROUTE[] = { "no route: none asked", "no route: planning", "no route", "at its goal", "no way" };
 	const bc_bot *b = bc_engine_bot(lv_sim->e, man);
-	char r[96], l[128];
+	char r[96], l[160];
 
 	if (!b) return;
 	runs(b, r, sizeof r);
-	snprintf(l, sizeof l, "%.80s%s  (%s)", r, b->mv.has_route ? "" : "  (no route)", LV_NAME[at]);
+	snprintf(l, sizeof l, "%.80s%s%s%s  (%s)", r, b->mv.has_route ? "" : "  (", b->mv.has_route ? "" : NO_ROUTE[b->mv.state],
+	         b->mv.has_route ? "" : ")", LV_NAME[at]);
 	tally_add(&lv_what[whole], l);
 }
 

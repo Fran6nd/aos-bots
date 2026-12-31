@@ -101,6 +101,8 @@ static uint8_t caps_of(const bc_bot *b)
 	const bc_engine *e = b->e;
 	int dig = e->may_dig, build = e->may_build;
 
+	if (b->mv.climb == BC_CLIMB_TO)
+		return 0;       /* on foot to a climb (skill_move.c) */
 	if (b->edit >= 0) { dig = b->edit & 1; build = (b->edit >> 1) & 1; }
 	return (uint8_t)(dig | (build << 1));
 }

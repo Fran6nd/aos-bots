@@ -31,6 +31,20 @@
  *    goes as ONE line (the server wants both ends attached).
  *  - A goal that cannot be reached is left alone for 5 s (aosbot): the
  *    search that proves it is the most expensive there is.
+ *  - BY A CLIMB THAT STANDS. The search knows the ground between it and the
+ *    goal, not where the way UP to it starts. For a goal up in the sky it
+ *    runs to the floor under it, or -- where it may dig -- takes the way
+ *    for a stair cut into the land (ascent_secs) and a step DOWN for the
+ *    last thing to try. A team up on a cliff, its stair whole on the ground
+ *    below, stood there without a route (HaLongBabel, 2026-12-28: 180 000 to
+ *    370 000 expansions to the platform; to the stair's foot, on foot,
+ *    3 500, and up it 1 300). So a goal that capped searches get no nearer
+ *    to, and that a structure of the team's own (or of nobody's) leads up
+ *    to, its floors built from the lowest to there, is gone to in two legs:
+ *    on foot to the lowest floor (one search for all who go there:
+ *    routes.h), and from there on.
+ *    No way on foot to it: the team is told (bc_unreach_note), and the
+ *    goal gets the long search it would have had.
  *  - SHUT IN. A bot in a place with no way out of it (a closed cube, a pit)
  *    found no way to one goal, was given another by its tree, found no
  *    way to that, and so on: a search to the end every few seconds, for
@@ -96,6 +110,7 @@ void bc_mover_reset(bc_bot *b)
 	b->mv.shut_until = b->mv.stranded_until = 0.0;
 	b->mv.out = 0;
 	b->mv.nocap = 0;
+	b->mv.climb = BC_CLIMB_NONE;
 	b->mv.again = 0;
 	b->mv.gave_n = 0;
 	memset(b->mv.gave_until, 0, sizeof b->mv.gave_until);
@@ -497,6 +512,7 @@ static int move_to(bc_bot *b, bl_vec3 pos, float radius, int raw, int out)
 		mv->braking = 0;
 		mv->again = 0;
 		mv->nocap = 0;
+		mv->climb = BC_CLIMB_NONE;
 		mv->solo = 0;
 	}
 	return mv->state;
@@ -551,6 +567,73 @@ static void dig_held(bc_bot *b, int x, int y, int z)
 	bc_nav_protect_add(&e->held[team - 1], x, y, z);
 }
 
+/* BY A CLIMB THAT STANDS: the lowest floor of a structure, b's team's or
+ * nobody's (skill_walkway.c), that leads up to b's goal: its said floors (blueprint.h: from the ground up)
+ * all there as far as one level with the goal, near it -- or, whole, as far
+ * as its top, level with the goal wherever that is (a platform). The one
+ * whose foot is nearest, of those the team knows no failed walk to from about
+ * here. 0: none, or b is at its foot or up there already. */
+static int climb_to_goal(bc_bot *b, bc_nav_node from, bc_nav_node *foot)
+{
+	enum { LEVEL = 2, NEAR = 8 };
+	const bc_engine *e = b->e;
+	const bc_nav_node goal = b->mv.goal;
+	int i, k, best = 1 << 30;
+
+	if (!e->blueprints || abs(from.z - goal.z) <= LEVEL)
+		return 0;
+	for (i = 0; i < BC_BLUEPRINTS_MAX; i++) {
+		const bc_blueprint *bp = &e->blueprints->bp[i];
+		const char *at = strrchr(bp->name, '@');
+		const bc_bp_cell *low = NULL;
+		int floors = 0, there = 0, dx, dy;
+
+		if (!bp->name[0] || !bp->floors || (at && atoi(at + 1) != bc_me(b)->team))
+			continue;
+		for (k = 0; k < bp->n && !there; k++) {
+			const bc_bp_cell *c = &bp->cells[k];
+
+			if (!c->floor)
+				continue;
+			if (!bc_map_solid(e->map, c->x, c->y, c->z))
+				break;
+			if (!low)
+				low = c;
+			floors++;
+			there = abs(c->z - goal.z) <= LEVEL &&
+			        (floors == bp->floors || (abs(c->x - goal.x) <= NEAR && abs(c->y - goal.y) <= NEAR));
+		}
+		if (!there || low->z - goal.z <= LEVEL)
+			continue;
+		dx = low->x - from.x; dy = low->y - from.y;
+		if (dx * dx + dy * dy <= NEAR * NEAR && abs(low->z - from.z) <= LEVEL)
+			return 0;
+		if (dx * dx + dy * dy < best) {
+			const bc_nav_node n = { low->x, low->y, low->z };
+
+			if (bc_unreach_until(b, from, n, 0) > e->now)
+				continue;
+			best = dx * dx + dy * dy;
+			*foot = n;
+		}
+	}
+	return best < 1 << 30;
+}
+
+/* Whether b's goal is to be gone to by a climb, not tried yet for this goal:
+ * its next search is to the climb's foot then. */
+static int climb_first(bc_bot *b)
+{
+	bc_mover *mv = &b->mv;
+
+	if (mv->climb != BC_CLIMB_NONE)
+		return 0;
+	mv->climb = BC_CLIMB_TO;        /* (what is known of ways there: on foot, bc_unreach_until) */
+	if (!climb_to_goal(b, mv->plan_from, &mv->climb_foot))
+		mv->climb = BC_CLIMB_NONE;
+	return mv->climb == BC_CLIMB_TO;
+}
+
 /* The policy a search for b would be made under, its dangers in `danger`.
  * Returns how many of them are the team's (the first ones; any after are
  * the bot's own). */
@@ -576,7 +659,9 @@ static int fill_policy(bc_bot *b, bc_nav_policy *p, bc_nav_danger *danger)
 	}
 	if (e->now < b->mv.noedit_until)
 		dig = build = 0;
-	if (b->mv.exact == 2) {
+	if (b->mv.climb == BC_CLIMB_TO)
+		dig = build = 0;        /* on foot, to a floor that is there */
+	else if (b->mv.exact == 2) {
 		/* a word stands on a floor it lays (bc_move_onto): that floor,
 		 * and nothing else built on the way -- a structure is climbed
 		 * as it goes up, not pillared beside (what the routes may
@@ -597,7 +682,7 @@ static int fill_policy(bc_bot *b, bc_nav_policy *p, bc_nav_danger *danger)
 	p->dig_secs = 0.70f - 0.40f * lv->dig;
 	p->build_secs = 0.85f - 0.30f * lv->dig;
 	p->h_weight = e->plan_greed;
-	p->goal_exact_z = b->mv.exact != 0;
+	p->goal_exact_z = b->mv.exact != 0 && b->mv.climb != BC_CLIMB_TO;
 	/* shut in (bc_move_to): only a local search, bounded by what is round
 	 * the body */
 	if (e->now < b->mv.shut_until && !b->mv.out)
@@ -675,7 +760,7 @@ static void plan_done(bc_bot *b, int st)
 
 		mv->join = 0;
 		mv->pol.scope = 0;
-		mv->pol.goal_exact_z = mv->exact != 0;
+		mv->pol.goal_exact_z = mv->exact != 0 && mv->climb != BC_CLIMB_TO;
 		bc_engine_search_release(e, b);
 		if (st != BC_NAV_DONE || !r) {
 			/* no way onto it (or it has gone): this goal is searched alone */
@@ -699,6 +784,20 @@ static void plan_done(bc_bot *b, int st)
 			e->stats.routes_published++;
 		}
 		bc_engine_search_release(e, b);
+	}
+	if (mv->climb == BC_CLIMB_TO) {
+		if (st != BC_NAV_DONE || n == 0) {
+			/* no way there on foot, for the team to know: the
+			 * goal's own long search */
+			bc_unreach_note(b, mv->plan_from, mv->climb_foot, 0);
+			mv->climb = BC_CLIMB_DONE;
+			mv->nocap = 1;
+			mv->state = BC_MV_PLANNING;
+			mv->plan_since = e->now;
+			mv->has_route = 0;
+			return;
+		}
+		mv->route.partial = 1;          /* and on from there */
 	}
 	if (st == BC_NAV_DONE) {
 		mv->noway = 0;
@@ -753,9 +852,10 @@ static void plan_done(bc_bot *b, int st)
 		}
 		if (capped && (n == 0 || mv->partial_tries >= 6 || (mv->partial_tries > 0 && d > mv->partial_d - 3.0f))) {
 			/* capped searches are getting it no nearer (a maze, a long way
-			 * round): one long search (five caps), which finds the way or
-			 * is taken to show there is none */
-			mv->nocap = 1;
+			 * round): by a climb that stands, on foot; or one long search
+			 * (five caps), which finds the way or is taken to show there
+			 * is none */
+			mv->nocap = !climb_first(b);
 			mv->state = BC_MV_PLANNING;
 			mv->plan_since = e->now;
 			mv->has_route = 0;
@@ -913,14 +1013,22 @@ void bc_movers_plan(bc_engine *e)
 			mv->nocap = 0;
 			mv->partial_tries = 0;
 		}
+		goal = mv->climb == BC_CLIMB_TO ? mv->climb_foot : mv->goal;
+		radius = mv->climb == BC_CLIMB_TO ? 1 : mv->radius;
 		team_n = fill_policy(b, &pol, danger);
 		if (e->plan_share && !mv->solo &&
-		    bc_route_key_of(&pol, bc_me(b)->team, team_n, mv->goal, mv->radius, mv->exact, mv->nocap, &key)) {
+		    bc_route_key_of(&pol, bc_me(b)->team, team_n, goal, radius, pol.goal_exact_z ? mv->exact : 0,
+		                    mv->nocap || mv->climb == BC_CLIMB_TO, &key)) {
 			/* THE ROUTE BOARD (routes.h): a team-mate's route, or his
 			 * search for it under way -- and no search the team knows
 			 * finds no way */
-			double until = mv->out ? 0.0 : bc_unreach_until(b, cur, mv->goal, mv->exact);   /* (a way out: see move_to) */
+			double until = mv->out ? 0.0 : bc_unreach_until(b, cur, goal, pol.goal_exact_z);   /* (a way out: see move_to) */
 
+			if (until > e->now && mv->climb == BC_CLIMB_TO) {
+				mv->climb = BC_CLIMB_DONE;      /* a mate found none to its foot */
+				mv->nocap = 1;
+				continue;
+			}
 			if (until > e->now) {
 				mv->state = BC_MV_FAILED;
 				mv->has_route = 0;
@@ -939,8 +1047,6 @@ void bc_movers_plan(bc_engine *e)
 		mv->pol = pol;
 		memcpy(mv->danger, danger, sizeof mv->danger);
 		mv->pol.danger = mv->danger;
-		goal = mv->goal;
-		radius = mv->radius;
 		if (join) {
 			/* only the way onto it: a local search to that very floor */
 			goal = bc_route_place(&bc_routes_get(&e->routes, join)->route, step);
@@ -950,7 +1056,7 @@ void bc_movers_plan(bc_engine *e)
 		}
 		if (!bc_nav_plan_begin(e->search[s], e->moves, e->map, &mv->pol, cur, goal, radius)) {
 			mv->pol.scope = 0;
-			mv->pol.goal_exact_z = mv->exact != 0;
+			mv->pol.goal_exact_z = pol.goal_exact_z;
 			mv->state = BC_MV_FAILED;
 			mv->retry_at = e->now + 0.5;
 			continue;
@@ -1008,7 +1114,7 @@ void bc_movers_plan(bc_engine *e)
 			e->stats.last_expansions += used;
 			/* stopped at the cap; the one long search a goal may get, at five caps */
 			if (unit[j].status != BC_NAV_MORE ||
-			    (e->plan_cap > 0 && mv->expansions >= (uint32_t)e->plan_cap * (mv->nocap ? 5u : 1u))) {
+			    (e->plan_cap > 0 && mv->expansions >= (uint32_t)e->plan_cap * (mv->nocap || mv->climb == BC_CLIMB_TO ? 5u : 1u))) {
 				plan_done(b, unit[j].status);
 				active--;
 			}
@@ -1353,8 +1459,11 @@ int bc_mover_act(bc_bot *b, const bc_body *body, bc_nav_cmd *cmd)
 	case BC_NAV_ARRIVED:
 		mv->has_route = 0;
 		if (mv->state == BC_MV_FOLLOWING) {
-			if (mv->route.partial)
+			if (mv->route.partial) {
+				if (mv->climb == BC_CLIMB_TO)
+					mv->climb = BC_CLIMB_DONE;      /* at its foot: up it */
 				replan(b, 0);
+			}
 			else
 				mv->state = BC_MV_ARRIVED;
 		}
