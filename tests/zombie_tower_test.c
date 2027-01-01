@@ -13,8 +13,8 @@
  *   ground    a man on the ground is hit as before: dead in a few s
  *   haven     a man in his sanctuary is nobody to them: the horde does not
  *             go in, nor for him: half of it waits round the crate, half
- *             before the ways out, dry. A step out of it, on the shore or on the
- *             land by it he is dead, and still nobody goes in
+ *             before the ways out, dry. A step out of it, on a bridge, on the
+ *             shore or on the land by it he is dead, and still nobody goes in
  *   guarded   the crate's half keeps by it with a man far off, and goes for
  *             one who comes near, or who has it
  *   carrier   at night, in the dark, a man is not known; with the crate in
@@ -142,7 +142,7 @@ static void haven(int pit)
 	enum { INSIDE, OUTSIDE, ACID };
 	static const struct { int x, y, where; const char *name; } AT[] = {
 		{ 0, 0, INSIDE, "in its middle" }, { -ZS_R, 0, INSIDE, "in its last column" },
-		{ -ZS_R - 2, 0, OUTSIDE, "on a way out, two past it" }, { -11, -11, OUTSIDE, "on the shore" },
+		{ -ZS_R - 2, 0, OUTSIDE, "on a bridge, two past it" }, { -11, -11, OUTSIDE, "on the shore" },
 		{ -20, -20, OUTSIDE, "on the land past the clearing" }, { -ZS_R, -ZS_R, ACID, "in the acid" },
 	};
 	int k;

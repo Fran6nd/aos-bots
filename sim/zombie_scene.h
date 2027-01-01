@@ -180,9 +180,10 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *   the sanctuary   a disc of ZS_R round the tent: nothing hurts a man in
  *                   it, a zombie in it burns, 25 health a second. It is told
  *                   to the engine as the mode tells it, boxes of `noentry`
- *   the clearing    ZS_CLEAR round it, where no zombie edits: water out to
- *                   ZS_WET, acid (ZS_ACID health a second), then a dry
- *                   shore, and over the water a dry way out on each side.
+ *   the clearing    ZS_CLEAR round it, where no zombie edits: water all
+ *                   round out to ZS_WET, acid (ZS_ACID health a second), then
+ *                   a dry shore, and over the water a bridge on each side, a
+ *                   deck with a block of air under it, its ends on the land.
  *                   All at the foot of the map, ZS_FOOT;
  *                   in a PIT the land lies ZS_DEEP over that, and the ways go
  *                   on up to it
@@ -277,7 +278,7 @@ static inline void zs_tell_gates(bs_sim *s)
 	}
 }
 
-/* the clearing and its ways out, in land whose floor is `g` */
+/* the clearing, its bridges and its ways out, in land whose floor is `g` */
 static inline void zs_lay(bs_sim *s, int g)
 {
 	int x, y, z, k;
@@ -285,11 +286,15 @@ static inline void zs_lay(bs_sim *s, int g)
 	for (y = ZS_Y - ZS_CLEAR; y < ZS_Y + ZS_CLEAR; y++)
 		for (x = ZS_X - ZS_CLEAR; x < ZS_X + ZS_CLEAR; x++) {
 			bl_vec3 at = { (float)x, (float)y, 0.0f };
-			int wet = zs_in(at, ZS_WET) && !zs_in(at, ZS_R) && abs(x - ZS_X) > 2 && abs(y - ZS_Y) > 2;
+			int wet = zs_in(at, ZS_WET) && !zs_in(at, ZS_R);
 			int floor = wet ? BC_MAP_WATER_Z : ZS_FOOT;
 
 			for (z = g; z < floor && zs_in(at, ZS_CLEAR); z++) bc_map_set(s->truth, x, y, z, 0);
 		}
+	bs_box(s, ZS_X + ZS_R - 1, ZS_Y - 2, ZS_FOOT - 1, ZS_X + ZS_WET, ZS_Y + 2, ZS_FOOT - 1, 1);
+	bs_box(s, ZS_X - ZS_WET - 1, ZS_Y - 2, ZS_FOOT - 1, ZS_X - ZS_R, ZS_Y + 2, ZS_FOOT - 1, 1);
+	bs_box(s, ZS_X - 2, ZS_Y + ZS_R - 1, ZS_FOOT - 1, ZS_X + 2, ZS_Y + ZS_WET, ZS_FOOT - 1, 1);
+	bs_box(s, ZS_X - 2, ZS_Y - ZS_WET - 1, ZS_FOOT - 1, ZS_X + 2, ZS_Y - ZS_R, ZS_FOOT - 1, 1);
 	for (k = 1; k < ZS_FOOT - g; k++) {
 		int floor = ZS_FOOT - k, out = ZS_CLEAR + k;
 
