@@ -586,6 +586,7 @@ static int guard_post(bc_engine *e, int team, bl_vec3 place, float yaw, float r,
 
 	if (!bc_nav_snap_dry(e->map, (int)place.x, (int)place.y, fz, 4, &at))
 		return 0;
+	*post = at;     /* (until a post is found: the place's own floor) */
 	count = bc_floors_back(e, at, &back);
 	for (k = 0; k < 5; k++) {
 		float w = yaw + (k & 1 ? 0.7853982f : -0.7853982f) * (float)((k + 1) / 2);      /* 45 degrees a try */
