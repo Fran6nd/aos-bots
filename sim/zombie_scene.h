@@ -185,6 +185,13 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *                   a dry shore, and over the water a bridge on each side, a
  *                   deck with a block of air under it, its ends on the land.
  *                   All at the foot of the map, ZS_FOOT;
+ *   the bridges     closed: only their ends are there. One of the people on
+ *                   one opens it, a block a tick from the end he is at; it
+ *                   closes ZS_KEEP s after the last of them has left it, a
+ *                   block a tick back to that end (lib_sanctuary.lua). The
+ *                   engine is told they are open, and never of a block of
+ *                   theirs (lib_botlink's botlink_stands): told of each, no
+ *                   bot fetched the crate home in 144 games
  *                   in a PIT the land lies ZS_DEEP over that, and the ways go
  *                   on up to it
  *   the horde       10 alive in the first wave and 3 more in each, of level
@@ -202,7 +209,7 @@ static inline zs_result zs_play(bs_sim *s, double secs)
  *                   ZS_WAVE s are up
  *
  * The people are bots of the tree survivor, or men who stand where they are. */
-enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8, ZS_ACID = 20, ZS_RUN = 160, ZS_GROWTH = 16 };
+enum { ZS_R = 8, ZS_WET = 14, ZS_CLEAR = 16, ZS_FOOT = 62, ZS_DEEP = 10, ZS_WAVE = 240, ZS_PEOPLE = 8, ZS_ACID = 20, ZS_RUN = 160, ZS_GROWTH = 16, ZS_KEEP = 5 };
 
 /* who guards the crate */
 enum { ZS_BY_MODE, ZS_BY_CRATE, ZS_BY_MEN };    /* as the mode has it; all of them; nobody: to compare */
@@ -215,6 +222,14 @@ typedef struct zs_run {
 	int away;               /* the crate so far off; 0: as the mode has it */
 	int rise;               /* ZS_BY_* */
 } zs_run;
+
+/* A bridge's span, of ZS_SPAN blocks: so many of them are there, in order from
+ * the sanctuary's end or the shore's; it is open until then. */
+enum { ZS_ROWS = ZS_WET - ZS_R, ZS_SPAN = ZS_ROWS * 5 };
+typedef struct zs_bridge { int laid, shore; double until; } zs_bridge;
+
+/* what the mode keeps of a wave: its dice, its bridges */
+typedef struct zs_mode { bc_rng dice; zs_bridge bridge[4]; } zs_mode;
 
 static inline int zs_in(bl_vec3 p, int r)
 {
@@ -360,18 +375,36 @@ static inline void zs_rise(bs_sim *s, bc_rng *r, int pid, int rise)
 	s->p[pid].spawn = at;
 }
 
-static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
+/* the block of a bridge `row` rows out from the sanctuary's end (row 0; the
+ * shore's is ZS_ROWS + 1), `side` -2 to 2 */
+static inline void zs_plank(int way, int row, int side, int *x, int *y)
+{
+	int out = ZS_R + row, along = way & 1 ? -out : out - 1;
+
+	*x = ZS_X + (way < 2 ? along : side);
+	*y = ZS_Y + (way < 2 ? side : along);
+}
+
+static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, zs_mode *m)
 {
 	static const int guns[3] = { BL_GUN_RIFLE, BL_GUN_SMG, BL_GUN_SHOTGUN };
 	int i, land = ZS_FOOT - (g->pit ? ZS_DEEP : 0), horde = 10 + 3 * (g->wave - 1);
 	bs_sim *s = bs_new(land, ZS_PEOPLE + ZS_MAX + 2);
 	float a, d = (float)(g->away ? g->away : ZS_RUN + ZS_GROWTH * (g->wave - 1));
 	char acid[24];
+	bc_rng *r = &m->dice;
 
 	if (horde > ZS_MAX) horde = ZS_MAX;
+	memset(m, 0, sizeof *m);
 	bc_rng_seed(r, seed, 5);
 	zs_lay(s, land);
 	bs_start(s);
+	for (i = 0; i < 4 * ZS_SPAN; i++) {             /* the bridges closed; the engine has them open */
+		int x, y;
+
+		zs_plank(i / ZS_SPAN, 1 + i % ZS_SPAN / 5, i % 5 - 2, &x, &y);
+		bc_map_set(s->truth, x, y, ZS_FOOT - 1, 0);
+	}
 	s->have_tents = 1;
 	s->tent[0] = (bl_vec3){ (float)ZS_X, (float)ZS_Y, (float)ZS_FOOT };
 	s->tent[1] = (bl_vec3){ 60.0f, 60.0f, (float)land };
@@ -411,8 +444,65 @@ static inline bs_sim *zs_wave(const zs_run *g, uint32_t seed, bc_rng *r)
 	return s;
 }
 
+/* is he over that column, his feet so high over the bridges' floor at most and
+ * no lower than that */
+static inline int zs_over(const bs_sim *s, int pid, int x, int y, float above, float below)
+{
+	bl_vec3 p = zs_at(s, pid);
+	float feet = p.z + (s->p[pid].body.keys & BC_K_CROUCH ? 1.35f : 2.25f) - (float)(ZS_FOOT - 1);
+
+	return p.x + 0.45f > (float)x && p.x - 0.45f < (float)x + 1.0f &&
+	       p.y + 0.45f > (float)y && p.y - 0.45f < (float)y + 1.0f && feet >= -above && feet <= below;
+}
+
+static inline int zs_over_any(const bs_sim *s, int x, int y, float above, float below)
+{
+	int i;
+
+	for (i = 0; i < BL_MAX_PLAYERS; i++)
+		if (s->p[i].used && s->p[i].alive && zs_over(s, i, x, y, above, below)) return 1;
+	return 0;
+}
+
+/* may that block of a bridge be taken: nobody on it, nor the crate */
+static inline int zs_bare(const bs_sim *s, int x, int y)
+{
+	return !zs_over_any(s, x, y, 3.0f, 0.5f) &&
+	       (s->intel_holder[1] >= 0 || (int)s->intel[1].x != x || (int)s->intel[1].y != y);
+}
+
+/* the bridges' tick (lib_sanctuary.lua), on the server's map alone */
+static inline void zs_bridges(bs_sim *s, zs_mode *m)
+{
+	int k, i, row, side, x, y;
+
+	for (k = 0; k < 4; k++) {
+		zs_bridge *b = &m->bridge[k];
+		int open;
+
+		for (i = 0; i < ZS_PEOPLE; i++) {
+			if (!s->p[i].used || !s->p[i].alive) continue;
+			for (row = 0; row <= ZS_ROWS + 1; row++)
+				for (side = -2; side <= 2; side++) {
+					zs_plank(k, row, side, &x, &y);
+					if (!zs_over(s, i, x, y, 3.0f, 0.5f)) continue;
+					if (!b->laid) b->shore = row > ZS_ROWS / 2;
+					b->until = s->time + ZS_KEEP;
+				}
+		}
+		open = s->time < b->until;
+		if (open ? b->laid == ZS_SPAN : b->laid == 0) continue;
+		i = open ? b->laid : b->laid - 1;
+		row = b->shore ? ZS_ROWS - i / 5 : 1 + i / 5;
+		zs_plank(k, row, i % 5 - 2, &x, &y);
+		if (open ? zs_over_any(s, x, y, -0.05f, 3.5f) : !zs_bare(s, x, y)) continue;
+		bc_map_set(s->truth, x, y, ZS_FOOT - 1, open);
+		b->laid += open ? 1 : -1;
+	}
+}
+
 /* a tick of it, by the mode's rules */
-static inline void zs_wave_step(bs_sim *s, bc_rng *r, int rise)
+static inline void zs_wave_step(bs_sim *s, zs_mode *m, int rise)
 {
 	int i;
 
@@ -426,10 +516,11 @@ static inline void zs_wave_step(bs_sim *s, bc_rng *r, int rise)
 			if (s->tick % 60 == 0 && zs_in(zs_at(s, i), ZS_R))
 				bs_hurt(s, i, 25, i, zs_at(s, i), 4);
 		} else if (s->time >= p->respawn_at + 4.0) {
-			zs_rise(s, r, i, rise);
+			zs_rise(s, &m->dice, i, rise);
 			bs_spawn(s, i);
 		}
 	}
+	zs_bridges(s, m);
 	bs_step(s);
 }
 
@@ -449,7 +540,7 @@ static inline int zs_living(const bs_sim *s, int team)
  * sent back but by zs_wave_step) */
 typedef struct zs_tale { double won, taken, over, in, off, press; int dead, killed, burnt, drops; } zs_tale;
 
-static inline zs_tale zs_tell_wave(bs_sim *s, bc_rng *r, int rise, double secs)
+static inline zs_tale zs_tell_wave(bs_sim *s, zs_mode *mode, int rise, double secs)
 {
 	zs_tale t = { -1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0 };
 	int start = zs_living(s, 1), i;
@@ -458,7 +549,7 @@ static inline zs_tale zs_tell_wave(bs_sim *s, bc_rng *r, int rise, double secs)
 	while (s->time < secs && t.won < 0.0 && zs_living(s, 1)) {
 		int h = s->intel_holder[1];
 
-		zs_wave_step(s, r, rise);
+		zs_wave_step(s, mode, rise);
 		if (h >= 0 && t.taken < 0.0) t.taken = s->time;
 		if (h >= 0 && s->p[h].alive && zs_in(zs_at(s, h), ZS_R)) t.won = s->time;
 		for (i = 0; i < BL_MAX_PLAYERS; i++) {

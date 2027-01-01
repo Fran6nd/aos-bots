@@ -120,7 +120,7 @@ static void runs_home(int n, int seed, int verbose, int first, int growth, int r
 				int nt = 0, nw = 0, dead = 0, killed = 0, burnt = 0, drops = 0;
 
 				for (k = 0; k < n; k++) {
-					bc_rng r;
+					zs_mode r;
 					bs_sim *s = zs_wave(&g, (uint32_t)(seed + k), &r);
 					zs_tale t;
 

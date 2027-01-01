@@ -140,20 +140,29 @@ static void ground(void)
 static void haven(int pit)
 {
 	enum { INSIDE, OUTSIDE, ACID };
-	static const struct { int x, y, where; const char *name; } AT[] = {
-		{ 0, 0, INSIDE, "in its middle" }, { -ZS_R, 0, INSIDE, "in its last column" },
-		{ -ZS_R - 2, 0, OUTSIDE, "on a bridge, two past it" }, { -11, -11, OUTSIDE, "on the shore" },
-		{ -20, -20, OUTSIDE, "on the land past the clearing" }, { -ZS_R, -ZS_R, ACID, "in the acid" },
+	static const struct { int x, y, where; const char *name; int bridge; } AT[] = {
+		{ 0, 0, INSIDE, "in its middle", 0 }, { -ZS_R, 0, INSIDE, "in its last column", 0 },
+		{ -ZS_R - 2, 0, OUTSIDE, "on a bridge, two past it", 1 }, { -11, -11, OUTSIDE, "on the shore", 0 },
+		{ -20, -20, OUTSIDE, "on the land past the clearing", 0 }, { -ZS_R, -ZS_R, ACID, "in the acid", 0 },
 	};
 	int k;
 
 	for (k = 0; k < (int)(sizeof AT / sizeof AT[0]); k++) {
 		zs_run g = { 1, 0, 6, 10, pit, 0, 0, ZS_BY_MODE };
-		bc_rng r;
+		zs_mode r;
 		bs_sim *s = zs_wave(&g, 1, &r);
 		int x = ZS_X + AT[k].x, y = ZS_Y + AT[k].y, z = 0;
 		zs_tale t;
 
+		if (AT[k].bridge) {                     /* he opens it, from its end in the sanctuary */
+			int i;
+
+			bc_body_place(&s->p[0].body, s->truth, (float)(ZS_X - ZS_R) + 0.5f, (float)y + 0.5f, ZS_FOOT - 1, 0);
+			CHECK(!bc_map_solid(s->truth, x, y, ZS_FOOT - 1));
+			for (i = 0; i < ZS_SPAN; i++) zs_wave_step(s, &r, ZS_BY_MODE);
+			CHECK(r.bridge[1].laid == ZS_SPAN && bc_map_solid(s->truth, x, y, ZS_FOOT - 1));
+			CHECK(!r.bridge[0].laid && !r.bridge[2].laid && !r.bridge[3].laid);
+		}
 		while (z < BC_MAP_WATER_Z && !bc_map_solid(s->truth, x, y, z)) z++;
 		bc_body_place(&s->p[0].body, s->truth, (float)x + 0.5f, (float)y + 0.5f, z, 0);
 		t = zs_tell_wave(s, &r, ZS_BY_MODE, 100.0);
@@ -174,7 +183,7 @@ static int unhurt(bs_sim *s, int pid) { (void)s; return pid != 0; }
 static double guards(int away, int carried)
 {
 	zs_run g = { 1, 0, 4, 4, 0, 0, 0, ZS_BY_MODE };
-	bc_rng r;
+	zs_mode r;
 	bs_sim *s = zs_wave(&g, 1, &r);
 	double sum = 0.0;
 	int i, n = 0;
@@ -208,7 +217,7 @@ static void guarded(void)
 static double in_the_dark(int crate)
 {
 	zs_run g = { 1, 0, 1, 10, 0, 1, 0, ZS_BY_MODE };
-	bc_rng r;
+	zs_mode r;
 	bs_sim *s = zs_wave(&g, 1, &r);
 	double at;
 
@@ -240,7 +249,7 @@ static void run_home(void)
 
 	for (k = 0; k < 2 * GAMES; k++) {
 		zs_run g = { 6, 1, k < GAMES ? 1 : 4, k < GAMES ? 1 : 4, k & 1, 0, 0, ZS_BY_MODE };
-		bc_rng r;
+		zs_mode r;
 		bs_sim *s = zs_wave(&g, (uint32_t)(k + 1), &r);
 		zs_tale t = zs_tell_wave(s, &r, ZS_BY_MODE, (double)ZS_WAVE);
 
